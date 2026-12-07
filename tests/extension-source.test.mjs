@@ -128,19 +128,18 @@ test('remote extension executor exposes the same wait contract as the local rela
   assert.match(background, /'wait_evaluation_failed'/);
 });
 
-<<<<<<< HEAD
 test('raw CDP lease guard uses the session the relay request acts for', () => {
   const src = readFileSync(new URL('../extension/background.js', import.meta.url), 'utf8');
   const fn = src.slice(src.indexOf('async function handleForwardCdpCommand'));
   assert.match(fn, /const leaseSessionId = typeof msg\?\.params\?\.leaseSessionId === 'string'/);
   assert.match(fn, /automation\.sessions\.check\(tabId, leaseSessionId\)/);
   assert.doesNotMatch(fn.slice(0, fn.indexOf('const debuggee')), /sessions\.check\(tabId, undefined\)/);
-=======
+});
+
 test('extension checks and reports the build compiled into its code, not only the manifest', () => {
   const src = readFileSync(new URL('../extension/background.js', import.meta.url), 'utf8');
   assert.match(src, /import \{ BUILD_VERSION \} from '\.\/build-info\.js'/);
   assert.match(src, /build:BUILD_VERSION/);
   assert.match(src, /relayInfo\.version !== BUILD_VERSION/);
   assert.match(src, /if \(tries < 2\)/);
->>>>>>> fix/reload-stale-extension-code
 });

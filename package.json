@@ -67,7 +67,7 @@
   "license": "MIT",
   "publishConfig": {
     "access": "public",
-    "tag": "latest"
+    "tag": "next"
   },
   "dependencies": {
     "ws": "^8.21.1"
