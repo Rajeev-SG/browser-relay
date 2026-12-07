@@ -637,6 +637,7 @@ test('disconnect rejects an in-flight modern request promptly with a structured 
  const result=await response;assert.equal(result.status,503);assert.equal(result.body.code,'extension_disconnected');
 });
 
+<<<<<<< HEAD
 test('legacy tab commands forward the caller automation session to the extension', async (t) => {
   const relay = await startRelay(t);
   const extension = await connectFakeExtension(t, relay.port, (cmd) => {
@@ -658,4 +659,17 @@ test('legacy tab commands forward the caller automation session to the extension
 
   assert.equal((await post({ tabId: 't_B7k2Pm9QxL', expression: '1' })).status, 200);
   assert.equal('leaseSessionId' in extension.commands.at(-1), false);
+=======
+test('debug flags an extension whose running code is from another build',async t=>{
+ const relay=await startRelay(t);const ext=await connectFakeExtension(t,relay.port,()=>({}));
+ const version=(await fetchJson(relay.port,'/api/debug')).body.version;
+ const hello=(params)=>ext.ws.send(JSON.stringify({method:'BrowserRelay.hello',params:{protocolVersion:2,extensionVersion:version,features:['read'],...params}}));
+ hello({runtimeId:'old-code'});
+ await waitFor(async()=> (await fetchJson(relay.port,'/api/debug')).body.executor?.runtimeId==='old-code');
+ assert.equal((await fetchJson(relay.port,'/api/debug')).body.stale,true);
+ hello({runtimeId:'new-code',build:version});
+ await waitFor(async()=> (await fetchJson(relay.port,'/api/debug')).body.executor?.runtimeId==='new-code');
+ const debug=(await fetchJson(relay.port,'/api/debug')).body;
+ assert.equal(debug.stale,false);assert.equal(debug.executor.build,version);
+>>>>>>> fix/reload-stale-extension-code
 });
