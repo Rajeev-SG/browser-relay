@@ -33,6 +33,7 @@ const ACTIONS = new Set([
   "check",
   "navigate",
   "focus",
+  "assert",
 ]);
 const NODE_FUNCTION = `function(operation, args) {
   if (!this.isConnected) return {error:'stale_ref'};
@@ -667,12 +668,11 @@ export function createAutomation({
     );
   }
   async function observe(tabId, options = {}) {
-    if (
-      !["snapshot", "read", "both", "screenshot"].includes(
-        options.mode || "snapshot",
-      )
-    )
+    const rawMode = options.mode || "snapshot";
+    if (!["snapshot", "read", "both", "screenshot", "compact"].includes(rawMode))
       fail("invalid_request", "Unknown observation mode");
+    const isCompact = rawMode === "compact" || options.compact === true || options.compact === "true";
+    const effectiveMode = rawMode === "compact" ? "snapshot" : rawMode;
     const st = state(tabId);
     const maxLength = integer(options.maxLength, 20000, 100, 100000);
     const saveBaseline = (key, value) => {
@@ -712,7 +712,7 @@ export function createAutomation({
         nextCursor: page.truncated ? `${match[1]}:${page.end}` : null,
       };
     }
-    const mode = options.mode || "snapshot";
+    const mode = effectiveMode;
     if (mode === "screenshot" || mode === "both" || options.awaitPaint === true) {
       await awaitPaint(tabId);
     }
@@ -724,11 +724,12 @@ export function createAutomation({
     const rootRef = root && st.nodes.get(`${root.frameId || data.frames[0]?.id}:${root.backendId}`);
     if (root && !rootRef)
       fail("stale_ref", "Requested subtree disappeared; observe again", 409);
-    const records = observationRecords(data, { mode: options.mode, rootRef });
+    const records = observationRecords(data, { mode, rootRef, compact: isCompact });
     const session = String(options.sessionId || "default").slice(0, 128);
     const baselineKey = JSON.stringify([
       session,
-      options.mode || "snapshot",
+      rawMode,
+      isCompact ? "compact" : "full",
       rootRef || "page",
     ]);
     const previous = st.baselines.get(baselineKey);
@@ -1347,6 +1348,44 @@ export function createAutomation({
       await key(tabId, action.key);
       return { pressed: true };
     }
+    if (type === "assert") {
+      if (typeof action.expression === "string") {
+        const val = await evaluate(tabId, action.expression);
+        if (!val)
+          fail("assertion_failed", action.message || "Assertion expression returned falsy", 409);
+        return { asserted: true, value: val };
+      }
+      const css = mainFrameCssSelector(action.target);
+      if (!css) fail("invalid_target", "assert requires a CSS selector target or expression");
+      const expr = `(() => {
+        const found = [];
+        const walk = root => {
+          found.push(...root.querySelectorAll(${JSON.stringify(css)}));
+          for (const el of root.querySelectorAll('*')) if (el.shadowRoot) walk(el.shadowRoot);
+        };
+        try { walk(document); } catch (err) { return { error: 'invalid_target', message: err.message || String(err) }; }
+        const count = found.length;
+        if (${action.count !== undefined} && count !== ${Number(action.count || 0)})
+          return { error: 'assertion_failed', message: 'Expected count ' + ${Number(action.count || 0)} + ', got ' + count };
+        if (count === 0) return { error: 'assertion_failed', message: 'No element matched ' + ${JSON.stringify(css)} };
+        const el = found[0];
+        const text = (el.innerText ?? el.textContent ?? '').trim();
+        if (${action.textEquals !== undefined} && text !== ${JSON.stringify(action.textEquals ?? "")})
+          return { error: 'assertion_failed', message: 'Expected text ' + ${JSON.stringify(action.textEquals ?? "")} + ', got ' + text };
+        if (${action.textIncludes !== undefined} && !text.includes(${JSON.stringify(action.textIncludes ?? "")}))
+          return { error: 'assertion_failed', message: 'Expected text to include ' + ${JSON.stringify(action.textIncludes ?? "")} + ', got ' + text };
+        if (${action.attr !== undefined}) {
+          const av = el.getAttribute(${JSON.stringify(action.attr ?? "")});
+          if (av === null) return { error: 'assertion_failed', message: 'Missing attribute ' + ${JSON.stringify(action.attr ?? "")} };
+          if (${action.attrValue !== undefined} && av !== ${JSON.stringify(action.attrValue ?? "")})
+            return { error: 'assertion_failed', message: 'Expected attr ' + ${JSON.stringify(action.attrValue ?? "")} + ', got ' + av };
+        }
+        return { asserted: true, count, text: text.slice(0, 200) };
+      })()`;
+      const res = await evaluate(tabId, expr);
+      if (res?.error) fail(res.error, action.message || res.message || res.error, 409);
+      return res;
+    }
     if (type === "wait") {
       const timeoutMs = integer(action.timeoutMs, 5000, 1, 20000),
         stateName = action.state || "visible";
@@ -1770,6 +1809,12 @@ export function createAutomation({
           );
       }
       if (
+        action.type === "assert" &&
+        !action.target &&
+        typeof action.expression !== "string"
+      )
+        fail("invalid_action", "assert requires target or expression");
+      if (
         action.type === "wait" &&
         !["attached", "visible", "hidden", "detached", "enabled"].includes(
           action.state || "visible",
@@ -1996,13 +2041,13 @@ export function createAutomation({
     if (p === "/api/actions" && method === "POST") {
       validate(body.actions);
       if (
-        !["none", "snapshot", "read", "screenshot", "both"].includes(
+        !["none", "snapshot", "read", "screenshot", "both", "compact"].includes(
           body.observe || "snapshot",
         )
       )
         fail(
           "invalid_request",
-          "observe must be none, snapshot, read, screenshot, or both",
+          "observe must be none, snapshot, read, screenshot, both, or compact",
         );
       if (!body.tabId)
         fail("invalid_request", "Explicit tabId is required for actions");
@@ -2014,29 +2059,262 @@ export function createAutomation({
           "async_required",
           "Tasks longer than 20 seconds must use async:true",
         );
+      const isCompoundEligible = (a) => {
+        if (!["fill", "select", "check", "click", "wait", "assert"].includes(a.type)) return false;
+        if (a.type === "assert") return typeof a.expression === "string" || !!mainFrameCssSelector(a.target);
+        if (!mainFrameCssSelector(a.target)) return false;
+        if (a.type !== "wait" && a.timeoutMs) return false;
+        if (a.button && a.button !== "left") return false;
+        return true;
+      };
+      const tryCompoundBatch = async (tabId, slice, forceDom) => {
+        const specs = slice.map((a) => ({
+          type: a.type,
+          selector: a.target ? mainFrameCssSelector(a.target) : null,
+          text: a.text,
+          submit: !!a.submit,
+          value: a.value,
+          checked: a.checked,
+          state: a.state || "visible",
+          timeoutMs: a.timeoutMs ?? 5000,
+          expression: a.expression,
+          textEquals: a.textEquals,
+          textIncludes: a.textIncludes,
+          attr: a.attr,
+          attrValue: a.attrValue,
+          count: a.count,
+          message: a.message,
+        }));
+        const expr = `(async () => {
+          const forceDom = ${!!forceDom};
+          if (!forceDom && document.visibilityState !== 'hidden') return { __fallback: true };
+          const specs = ${JSON.stringify(specs)};
+          const results = [];
+          const findAll = (sel) => {
+            const found = [];
+            const walk = (root) => {
+              found.push(...root.querySelectorAll(sel));
+              for (const el of root.querySelectorAll('*')) if (el.shadowRoot) walk(el.shadowRoot);
+            };
+            walk(document);
+            return found;
+          };
+          const findOne = (sel) => {
+            let found;
+            try { found = findAll(sel); } catch (err) { throw { code: 'invalid_target', message: err.message || String(err) }; }
+            if (found.length !== 1) throw { code: 'invalid_target', message: 'Expected one element; found ' + found.length };
+            return found[0];
+          };
+          const hitTest = (element, x, y) => {
+            let target = element;
+            for (;;) {
+              const root = target.getRootNode();
+              const hit = root.elementFromPoint?.(x, y);
+              if (!hit || (hit !== target && !target.contains(hit))) return false;
+              if (!root.host) return true;
+              target = root.host;
+            }
+          };
+          const prepareEl = (el) => {
+            el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
+            const r = el.getBoundingClientRect(), s = getComputedStyle(el);
+            const visible = r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none';
+            if (!visible) throw { code: 'element_not_visible', message: 'Target is not visible' };
+            if (el.matches(':disabled') || el.closest('[aria-disabled="true"]'))
+              throw { code: 'element_disabled', message: 'Target is disabled' };
+            if (!hitTest(el, r.x + r.width / 2, r.y + r.height / 2))
+              throw { code: 'element_obscured', message: 'Target is covered by another element' };
+            return el;
+          };
+          const setNativeValue = (el, val) => {
+            const proto = el.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+            const desc = Object.getOwnPropertyDescriptor(proto, 'value');
+            if (desc && desc.set) desc.set.call(el, val);
+            else el.value = val;
+          };
+          const getCheckState = (el) => {
+            if (['checkbox', 'radio'].includes(el.type)) return { checked: el.checked, radio: el.type === 'radio' };
+            const role = el.getAttribute('role'), ch = el.getAttribute('aria-checked');
+            if (!['checkbox', 'radio', 'switch'].includes(role) || !['true', 'false', 'mixed'].includes(ch))
+              throw { code: 'not_checkable', message: 'not_checkable' };
+            return { checked: ch === 'mixed' ? null : ch === 'true', radio: role === 'radio' };
+          };
+          const waitForSel = (sel, stateName, tMs) => new Promise((resolve, reject) => {
+            const deadline = Date.now() + tMs;
+            const check = () => {
+              let found;
+              try { found = findAll(sel); } catch (err) { return { err: { code: 'invalid_target', message: err.message || String(err) } }; }
+              if (found.length === 0) return (stateName === 'hidden' || stateName === 'detached') ? { ok: true } : null;
+              if (found.length > 1) return { err: { code: 'invalid_target', message: 'Expected one element; found ' + found.length } };
+              const el = found[0];
+              if (stateName === 'attached') return { ok: true };
+              if (stateName === 'detached') return null;
+              const r = el.getBoundingClientRect(), s = getComputedStyle(el);
+              const visible = r.width > 0 && r.height > 0 && s.display !== 'none' && s.visibility !== 'hidden';
+              const enabled = !el.matches(':disabled') && !el.closest('[aria-disabled="true"]');
+              if (stateName === 'visible' && visible) return { ok: true };
+              if (stateName === 'enabled' && visible && enabled) return { ok: true };
+              if (stateName === 'hidden' && !visible) return { ok: true };
+              return null;
+            };
+            const imm = check();
+            if (imm) return imm.err ? reject(imm.err) : resolve();
+            let done = false, obs, iv, tm;
+            const finish = (res) => {
+              if (done) return;
+              done = true;
+              if (obs) obs.disconnect();
+              if (iv) clearInterval(iv);
+              if (tm) clearTimeout(tm);
+              if (res.err) reject(res.err); else resolve();
+            };
+            const probe = () => {
+              const r = check();
+              if (r) finish(r);
+              else if (Date.now() >= deadline) finish({ err: { code: 'wait_timeout', message: 'Target did not reach the requested state', status: 408 } });
+            };
+            if (document.documentElement) {
+              obs = new MutationObserver(probe);
+              obs.observe(document.documentElement, { childList: true, subtree: true, attributes: true, characterData: true });
+            }
+            iv = setInterval(probe, 30);
+            tm = setTimeout(() => finish({ err: { code: 'wait_timeout', message: 'Target did not reach the requested state', status: 408 } }), Math.max(1, deadline - Date.now()));
+          });
+
+          try {
+            for (const a of specs) {
+              const t0 = performance.now();
+              if (a.type === 'fill') {
+                const el = prepareEl(findOne(a.selector));
+                const editable = el.isContentEditable || el.tagName === 'TEXTAREA' || (el.tagName === 'INPUT' && ['text','search','email','tel','url','password','number'].includes(el.type));
+                if (!editable || el.readOnly) throw { code: 'not_editable', message: 'not_editable' };
+                el.focus();
+                if (el.isContentEditable) el.textContent = a.text;
+                else setNativeValue(el, a.text);
+                el.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: a.text }));
+                el.dispatchEvent(new Event('change', { bubbles: true }));
+                if (a.submit) {
+                  const ke = { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true };
+                  el.dispatchEvent(new KeyboardEvent('keydown', ke));
+                  el.dispatchEvent(new KeyboardEvent('keypress', ke));
+                  el.dispatchEvent(new KeyboardEvent('keyup', ke));
+                }
+                results.push({ type: 'fill', elapsedMs: Math.round(performance.now() - t0), typed: true, strategy: 'dom-fused' });
+              } else if (a.type === 'select') {
+                const el = prepareEl(findOne(a.selector));
+                if (el.tagName !== 'SELECT') throw { code: 'not_select', message: 'not_select' };
+                const vals = Array.isArray(a.value) ? a.value : [a.value];
+                if (vals.some(v => !Array.from(el.options).some(o => o.value === v))) throw { code: 'option_not_found', message: 'option_not_found' };
+                if (!el.multiple && vals.length > 1) throw { code: 'not_multiple_select', message: 'not_multiple_select' };
+                if (Array.from(el.options).some(o => vals.includes(o.value) && (o.disabled || (o.parentElement?.tagName === 'OPTGROUP' && o.parentElement.disabled)))) throw { code: 'option_disabled', message: 'option_disabled' };
+                for (const opt of el.options) opt.selected = vals.includes(opt.value);
+                el.dispatchEvent(new Event('input', { bubbles: true }));
+                el.dispatchEvent(new Event('change', { bubbles: true }));
+                results.push({ type: 'select', elapsedMs: Math.round(performance.now() - t0), selected: Array.from(el.selectedOptions).map(o => o.value), strategy: 'dom-fused' });
+              } else if (a.type === 'check') {
+                const el = prepareEl(findOne(a.selector));
+                const cur = getCheckState(el);
+                if (cur.checked === a.checked) {
+                  results.push({ type: 'check', elapsedMs: Math.round(performance.now() - t0), checked: a.checked, changed: false });
+                } else {
+                  if (cur.radio && !a.checked) throw { code: 'not_checkable', message: 'Radio controls cannot be unchecked directly' };
+                  el.click();
+                  const after = getCheckState(el);
+                  if (after.checked !== a.checked) throw { code: 'checked_state_mismatch', message: 'Control did not reach requested checked state' };
+                  results.push({ type: 'check', elapsedMs: Math.round(performance.now() - t0), checked: after.checked, changed: true, strategy: 'dom-fused' });
+                }
+              } else if (a.type === 'click') {
+                const el = prepareEl(findOne(a.selector));
+                if (typeof el.click !== 'function') throw { code: 'element_action_failed', message: 'Element is not clickable' };
+                el.click();
+                results.push({ type: 'click', elapsedMs: Math.round(performance.now() - t0), clicked: true, strategy: 'dom-fused' });
+              } else if (a.type === 'wait') {
+                await waitForSel(a.selector, a.state, a.timeoutMs);
+                results.push({ type: 'wait', elapsedMs: Math.round(performance.now() - t0), matched: true, strategy: 'dom-fused' });
+              } else if (a.type === 'assert') {
+                if (typeof a.expression === 'string') {
+                  const ok = (0, eval)(a.expression);
+                  if (!ok) throw { code: 'assertion_failed', message: a.message || 'Assertion expression returned falsy' };
+                  results.push({ type: 'assert', elapsedMs: Math.round(performance.now() - t0), asserted: true, value: ok });
+                } else {
+                  const found = findAll(a.selector);
+                  if (a.count !== undefined && found.length !== Number(a.count))
+                    throw { code: 'assertion_failed', message: 'Expected count ' + a.count + ', got ' + found.length };
+                  if (!found.length) throw { code: 'assertion_failed', message: 'No element matched ' + a.selector };
+                  const text = (found[0].innerText ?? found[0].textContent ?? '').trim();
+                  if (a.textEquals !== undefined && text !== a.textEquals)
+                    throw { code: 'assertion_failed', message: 'Expected text ' + a.textEquals + ', got ' + text };
+                  if (a.textIncludes !== undefined && !text.includes(a.textIncludes))
+                    throw { code: 'assertion_failed', message: 'Expected text to include ' + a.textIncludes + ', got ' + text };
+                  if (a.attr !== undefined) {
+                    const av = found[0].getAttribute(a.attr);
+                    if (av === null) throw { code: 'assertion_failed', message: 'Missing attribute ' + a.attr };
+                    if (a.attrValue !== undefined && av !== a.attrValue)
+                      throw { code: 'assertion_failed', message: 'Expected attr ' + a.attrValue + ', got ' + av };
+                  }
+                  results.push({ type: 'assert', elapsedMs: Math.round(performance.now() - t0), asserted: true, count: found.length });
+                }
+              }
+            }
+            return { ok: true, results };
+          } catch (err) {
+            return { ok: false, results, error: { code: err?.code || 'action_failed', message: err?.message || String(err), status: err?.status || 409 } };
+          }
+        })()`;
+        const r = await cdp(tabId, "Runtime.evaluate", {
+          expression: expr,
+          returnByValue: true,
+          awaitPromise: true,
+        });
+        if (r.exceptionDetails)
+          fail("element_action_failed", r.exceptionDetails.text || "Compound batch failed", 422);
+        return r.result?.value;
+      };
       const { id, done } = startJob(
         tabId,
         async (job, signal) => {
           sessions.check(tabId, sessionId);
           signals.set(tabId, signal);
           try {
-            for (const [index, action] of body.actions.entries()) {
-              checkCancelled(signal);
-              job.currentAction = { index, type: action.type };
-              const start = Date.now(),
-                result = await perform(tabId, action, signal);
-              job.results.push({
-                type: action.type,
-                elapsedMs: Date.now() - start,
-                ...result,
-              });
-              job.currentAction = undefined;
+            const forceDom = body.fastPath === true || body.strategy === "fast" || body.strategy === "dom";
+            const canCompoundAll =
+              body.actions.length >= 2 &&
+              body.actions.every(isCompoundEligible);
+            let compoundHandled = false;
+            if (canCompoundAll) {
+              const compound = await tryCompoundBatch(tabId, body.actions, forceDom);
+              if (compound && !compound.__fallback) {
+                for (const item of compound.results || []) job.results.push(item);
+                if (!compound.ok) {
+                  fail(
+                    compound.error?.code || "action_failed",
+                    compound.error?.message || "Compound batch failed",
+                    compound.error?.status || 409,
+                  );
+                }
+                compoundHandled = true;
+              }
+            }
+            if (!compoundHandled) {
+              for (const [index, action] of body.actions.entries()) {
+                checkCancelled(signal);
+                job.currentAction = { index, type: action.type };
+                const start = Date.now(),
+                  result = await perform(tabId, action, signal);
+                job.results.push({
+                  type: action.type,
+                  elapsedMs: Date.now() - start,
+                  ...result,
+                });
+                job.currentAction = undefined;
+              }
             }
             checkCancelled(signal);
             return body.observe === "none"
               ? undefined
               : await observe(tabId, {
                   mode: body.observe,
+                  compact: body.compact === true,
                   sessionId: body.sessionId,
                   diff: body.diff !== false,
                   maxLength: body.maxLength,

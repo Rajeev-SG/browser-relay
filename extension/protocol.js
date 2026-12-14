@@ -25,6 +25,9 @@ export const FEATURES = [
   "sessions",
   "handoff",
   "focus",
+  "assert",
+  "compact-observe",
+  "fast-path-batch",
 ];
 export const isAutomationPath = (path) =>
   [
