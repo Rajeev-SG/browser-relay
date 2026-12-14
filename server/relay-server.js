@@ -1264,15 +1264,26 @@ const server = createServer(async (req, res) => {
     if (isAutomationPath(path)) {
       try {
         if (path === "/api/batch" && !experimentalEnabled("batch")) throw featureDisabled("batch", "/api/batch");
-        await ensureExecutor();
-        if (req.aborted || res.destroyed) return;
         // Pin a browser-originated request to the executor that is connected
         // now, not whichever extension was trusted while none was known.
-        if (typeof origin === "string" && origin !== "" && origin !== `chrome-extension://${executorInfo?.runtimeId}`)
-          throw new ApiError(403, "untrusted_origin", "Only the connected Browser Relay extension may call the automation API", { details: { origin } });
-        if (executorInfo?.protocolVersion !== PROTOCOL_VERSION)
-          throw new ApiError(409,'protocol_mismatch','The running Chrome extension does not advertise protocol 2. Reload the matching Browser Relay extension; restarting the daemon alone is insufficient.',{details:{requiredProtocol:PROTOCOL_VERSION,executor:executorInfo}});
+        const checkExecutor = () => {
+          if (typeof origin === "string" && origin !== "" && origin !== `chrome-extension://${executorInfo?.runtimeId}`)
+            throw new ApiError(403, "untrusted_origin", "Only the connected Browser Relay extension may call the automation API", { details: { origin } });
+          if (executorInfo?.protocolVersion !== PROTOCOL_VERSION)
+            throw new ApiError(409,'protocol_mismatch','The running Chrome extension does not advertise protocol 2. Reload the matching Browser Relay extension; restarting the daemon alone is insufficient.',{details:{requiredProtocol:PROTOCOL_VERSION,executor:executorInfo}});
+        };
+        await ensureExecutor();
+        if (req.aborted || res.destroyed) return;
+        checkExecutor();
+        const checkedExecutor = executorInfo;
         const body = req.method === "POST" ? await readBody(req, path === "/api/batch" ? MAX_BATCH_BODY_SIZE : MAX_BODY_SIZE) : {};
+        // The executor can reconnect (possibly as another extension) while the
+        // body is read: check its identity again immediately before dispatch.
+        if (executorInfo !== checkedExecutor) {
+          await ensureExecutor();
+          if (req.aborted || res.destroyed) return;
+          checkExecutor();
+        }
         requireExecutorFeatures(path, body);
         const taskRequest = isTaskRequest(req.method, path);
         const taskId = taskRequest ? (req.method === "GET" ? url.searchParams.get("taskId") : body.taskId) || `job_${randomUUID()}` : null;

@@ -640,42 +640,54 @@ export function createAutomation({
     // main/article subtree includes its frames at their actual document position.
     const childFrames = frameInfo.filter((f) => f.parentId);
     if (childFrames.length) {
-      await Promise.all(
+      // Owner lookups run in parallel, but scopes are joined parent-first: a
+      // grandchild copies its owner's ancestry, so the owner's own frame must
+      // already be joined to the outer document, whatever order CDP answers in.
+      const depth = (frame) => {
+        let d = 0;
+        for (let f = frame; f?.parentId && d <= frameInfo.length; d++)
+          f = frameInfo.find((x) => x.id === f.parentId);
+        return d;
+      };
+      const owners = await Promise.all(
         childFrames.map(async (frame) => {
+          const parent = frameInfo.find((f) => f.id === frame.parentId);
           try {
-            const parent = frameInfo.find((f) => f.id === frame.parentId);
-            const owner = await cdp(
-              tabId,
-              "DOM.getFrameOwner",
-              { frameId: frame.id },
-              parent?.sessionId,
-            );
-            const ownerRef = st.nodes.get(`${frame.parentId}:${owner.backendNodeId}`);
-            const root = nodes.find(
-              (n) => n.frameId === frame.id && n.role === "RootWebArea",
-            );
-            if (!ownerRef || !root)
-              throw new Error("Frame has no accessible embedding element or root");
-            root.parentRef = ownerRef;
-            const ownerKey = `${frame.parentId}:${owner.backendNodeId}`;
-            const outerAncestors = [ownerKey, ...(st.ancestors.get(ownerKey) || [])];
-            for (const node of nodes) {
-              if (node.frameId !== frame.id || !node.ref) continue;
-              const key = `${frame.id}:${st.refs.get(node.ref).backendId}`;
-              st.ancestors.set(key, [
-                ...(st.ancestors.get(key) || []),
-                ...outerAncestors,
-              ]);
-            }
+            return { frame, owner: await cdp(tabId, "DOM.getFrameOwner", { frameId: frame.id }, parent?.sessionId) };
           } catch (error) {
-            warnings.push({
-              frameId: frame.id,
-              code: "frame_unattached",
-              message: error.message,
-            });
+            return { frame, error };
           }
         }),
       );
+      owners.sort((a, b) => depth(a.frame) - depth(b.frame));
+      for (const { frame, owner, error } of owners) {
+        try {
+          if (error) throw error;
+          const ownerRef = st.nodes.get(`${frame.parentId}:${owner.backendNodeId}`);
+          const root = nodes.find(
+            (n) => n.frameId === frame.id && n.role === "RootWebArea",
+          );
+          if (!ownerRef || !root)
+            throw new Error("Frame has no accessible embedding element or root");
+          root.parentRef = ownerRef;
+          const ownerKey = `${frame.parentId}:${owner.backendNodeId}`;
+          const outerAncestors = [ownerKey, ...(st.ancestors.get(ownerKey) || [])];
+          for (const node of nodes) {
+            if (node.frameId !== frame.id || !node.ref) continue;
+            const key = `${frame.id}:${st.refs.get(node.ref).backendId}`;
+            st.ancestors.set(key, [
+              ...(st.ancestors.get(key) || []),
+              ...outerAncestors,
+            ]);
+          }
+        } catch (error) {
+          warnings.push({
+            frameId: frame.id,
+            code: "frame_unattached",
+            message: error.message,
+          });
+        }
+      }
     }
     st.frames = frameInfo;
     return {

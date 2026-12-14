@@ -622,3 +622,27 @@ test('Re-review 1: extension-origin requests are pinned to the executor that con
   assert.equal(own.status, 200);
   assert.equal(ext.calls.length, 1);
 });
+
+test('Third review: the daemon rechecks executor identity after reading the body, right before dispatch', async (t) => {
+  const http = await import('node:http');
+  const relay = await startRelay(t);
+  const first = await connectExecutor(t, relay.port, undefined, { runtimeId: 'extfirst' });
+  const body = JSON.stringify({ tabId: 't_AAAAAAAAAA', actions: [{ type: 'key', key: 'Enter' }] });
+  const req = http.request({ host: '127.0.0.1', port: relay.port, path: '/api/actions', method: 'POST',
+    headers: { origin: 'chrome-extension://extfirst', 'content-type': 'application/json', 'content-length': Buffer.byteLength(body) } });
+  const response = new Promise((resolve, reject) => {
+    req.on('response', (res) => { let data = ''; res.on('data', (c) => { data += c; }); res.on('end', () => resolve({ status: res.statusCode, json: JSON.parse(data) })); });
+    req.on('error', reject);
+  });
+  req.write(body.slice(0, 10));
+  await new Promise((r) => setTimeout(r, 150));
+  // While the body is still arriving, the executor reconnects as another extension.
+  first.ws.close();
+  await new Promise((r) => setTimeout(r, 100));
+  const second = await connectExecutor(t, relay.port, undefined, { runtimeId: 'extsecond' });
+  req.end(body.slice(10));
+  const res = await response;
+  assert.equal(res.status, 403);
+  assert.equal(res.json.code, 'untrusted_origin');
+  assert.equal(first.calls.length + second.calls.length, 0, 'nothing dispatched to either executor');
+});
