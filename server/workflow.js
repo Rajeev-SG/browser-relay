@@ -1,0 +1,283 @@
+// Deterministic Workflow Compilation & Verified Replay Engine for Browser Relay.
+// Compiles a verified action trace into a parameterized template, replays it in one
+// extension round-trip with built-in assertions (0 LLM calls), and returns structured
+// fallback context on any selector/assertion drift.
+
+function escapeRegex(s) {
+  return String(s).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function deepReplace(value, replacer) {
+  if (typeof value === "string") return replacer(value);
+  if (Array.isArray(value)) return value.map((v) => deepReplace(v, replacer));
+  if (value && typeof value === "object") {
+    const out = {};
+    for (const [k, v] of Object.entries(value)) out[k] = deepReplace(v, replacer);
+    return out;
+  }
+  return value;
+}
+
+/**
+ * Generalize a concrete action sequence into a parameterized template by replacing
+ * literal parameter values with `{{paramName}}` placeholders (longest values first).
+ */
+export function compileWorkflow({
+  id,
+  urlPattern = null,
+  actions,
+  verifyActions = [],
+  sampleParams = {},
+  fastPath = true,
+  metadata = {},
+}) {
+  if (!id || typeof id !== "string") throw new Error("workflow id is required");
+  if (!Array.isArray(actions) || !actions.length) throw new Error("actions must be a non-empty array");
+
+  // Sort string param values by descending length to avoid partial substring collisions
+  const stringBindings = Object.entries(sampleParams)
+    .filter(([, v]) => typeof v === "string" && v.length > 0)
+    .sort((a, b) => b[1].length - a[1].length);
+
+  const boolBindings = Object.entries(sampleParams).filter(([, v]) => typeof v === "boolean");
+
+  const parameterize = (node) =>
+    deepReplace(node, (str) => {
+      let out = str;
+      for (const [k, v] of stringBindings) {
+        if (out.includes(v)) {
+          out = out.replace(new RegExp(escapeRegex(v), "g"), `{{${k}}}`);
+        }
+      }
+      return out;
+    });
+
+  const parameterizeAction = (action) => {
+    const next = parameterize(action);
+    if (action.type === "check" && typeof action.checked === "boolean") {
+      const match = boolBindings.find(([, v]) => v === action.checked);
+      if (match) next.checked = `{{bool:${match[0]}}}`;
+    }
+    return next;
+  };
+
+  return {
+    id,
+    version: 1,
+    compiledAt: new Date().toISOString(),
+    urlPattern,
+    fastPath: fastPath !== false,
+    actions: actions.map(parameterizeAction),
+    verifyActions: verifyActions.map(parameterizeAction),
+    paramKeys: Object.keys(sampleParams),
+    metadata,
+  };
+}
+
+/**
+ * Instantiate a compiled workflow template with concrete runtime parameters.
+ */
+export function instantiateWorkflow(template, params = {}) {
+  const resolveString = (str) => {
+    const boolMatch = /^\{\{bool:([\w.-]+)\}\}$/.exec(str);
+    if (boolMatch) {
+      const val = params[boolMatch[1]];
+      if (typeof val !== "boolean") {
+        throw new Error(`Missing boolean workflow parameter: ${boolMatch[1]}`);
+      }
+      return val;
+    }
+    return str.replace(/\{\{([\w.-]+)\}\}/g, (_, key) => {
+      if (!(key in params) || params[key] === undefined) {
+        throw new Error(`Missing workflow parameter: ${key}`);
+      }
+      return String(params[key]);
+    });
+  };
+  return {
+    actions: deepReplace(template.actions, resolveString),
+    verifyActions: deepReplace(template.verifyActions || [], resolveString),
+  };
+}
+
+/**
+ * Workflow registry and deterministic verified replay engine.
+ */
+export function createWorkflowEngine({ request, sessionId = "workflow-engine" } = {}) {
+  const templates = new Map();
+  const stats = new Map();
+
+  function register(template) {
+    const prev = templates.get(template.id);
+    const version = prev ? prev.version + 1 : template.version || 1;
+    const saved = { ...template, version };
+    templates.set(template.id, saved);
+    if (!stats.has(template.id)) {
+      stats.set(template.id, { hits: 0, successes: 0, fallbacks: 0, totalMs: 0 });
+    }
+    return saved;
+  }
+
+  function compileAndRegister(spec) {
+    return register(compileWorkflow(spec));
+  }
+
+  function get(id) {
+    return templates.get(id) || null;
+  }
+
+  function list() {
+    return [...templates.values()].map((t) => ({
+      ...t,
+      stats: stats.get(t.id) || { hits: 0, successes: 0, fallbacks: 0, totalMs: 0 },
+    }));
+  }
+
+  async function replay(
+    id,
+    { tabId, params = {}, sessionId: sid = sessionId, observe = "none", fastPath, timeoutMs = 15000 } = {},
+  ) {
+    const template = templates.get(id);
+    if (!template) {
+      return { ok: false, fallbackRequired: true, code: "workflow_not_found", message: `No workflow registered: ${id}` };
+    }
+    const st = stats.get(id);
+    st.hits++;
+
+    let materialized;
+    try {
+      materialized = instantiateWorkflow(template, params);
+    } catch (err) {
+      st.fallbacks++;
+      return { ok: false, fallbackRequired: true, code: "invalid_params", message: err.message };
+    }
+
+    const combinedActions = [...materialized.actions, ...materialized.verifyActions];
+    const t0 = performance.now();
+    try {
+      const res = await request("POST", "/api/actions", {
+        tabId,
+        sessionId: sid,
+        actions: combinedActions,
+        fastPath: fastPath !== undefined ? fastPath : template.fastPath,
+        observe,
+        timeoutMs,
+      });
+      const elapsedMs = performance.now() - t0;
+      st.totalMs += elapsedMs;
+      if (res?.ok === false) {
+        st.fallbacks++;
+        return {
+          ok: false,
+          fallbackRequired: true,
+          code: res.code || "workflow_failed",
+          message: res.message || "Workflow replay failed",
+          elapsedMs,
+          completedActions: res.task?.completedActions || 0,
+        };
+      }
+      st.successes++;
+      return {
+        ok: true,
+        verified: materialized.verifyActions.length > 0,
+        workflowId: id,
+        version: template.version,
+        elapsedMs,
+        task: res.task,
+      };
+    } catch (err) {
+      const elapsedMs = performance.now() - t0;
+      st.totalMs += elapsedMs;
+      st.fallbacks++;
+      return {
+        ok: false,
+        fallbackRequired: true,
+        code: err.code || "workflow_failed",
+        message: err.message || String(err),
+        elapsedMs,
+        payload: err.payload,
+      };
+    }
+  }
+
+  /**
+   * Replay a compiled workflow across multiple isolated tabs in parallel waves via /api/batch.
+   */
+  async function replayBatch(
+    id,
+    items,
+    { workers, observe = "none", fastPath, timeoutMs = 15000 } = {},
+  ) {
+    const template = templates.get(id);
+    if (!template) throw new Error(`No workflow registered: ${id}`);
+    if (!Array.isArray(workers) || !workers.length) throw new Error("workers array is required");
+
+    const st = stats.get(id);
+    const results = new Array(items.length);
+    const waveSize = workers.length;
+
+    for (let offset = 0; offset < items.length; offset += waveSize) {
+      const slice = items.slice(offset, offset + waveSize);
+      const batchRequests = slice.map((item, idx) => {
+        const w = workers[idx];
+        const mat = instantiateWorkflow(template, item.params || item);
+        return {
+          id: `wf-${offset + idx}`,
+          method: "POST",
+          path: "/api/actions",
+          body: {
+            tabId: w.tabId,
+            sessionId: w.sessionId || `${sessionId}-w${idx}`,
+            actions: [...mat.actions, ...mat.verifyActions],
+            fastPath: fastPath !== undefined ? fastPath : template.fastPath,
+            observe,
+            timeoutMs,
+          },
+        };
+      });
+
+      const t0 = performance.now();
+      const batchRes = await request("POST", "/api/batch", {
+        parallel: true,
+        requests: batchRequests,
+      });
+      const waveMs = performance.now() - t0;
+
+      for (let idx = 0; idx < slice.length; idx++) {
+        const sub = batchRes.results?.[idx];
+        st.hits++;
+        st.totalMs += waveMs / slice.length;
+        const ok = sub?.ok === true && sub?.result?.ok !== false;
+        if (ok) st.successes++;
+        else st.fallbacks++;
+        results[offset + idx] = {
+          index: offset + idx,
+          tabId: workers[idx].tabId,
+          ok,
+          fallbackRequired: !ok,
+          code: ok ? undefined : sub?.code || sub?.result?.code || "workflow_failed",
+          message: ok ? undefined : sub?.message || sub?.result?.message,
+          waveMs,
+        };
+      }
+    }
+
+    return {
+      ok: results.every((r) => r.ok),
+      workflowId: id,
+      total: items.length,
+      succeeded: results.filter((r) => r.ok).length,
+      failed: results.filter((r) => !r.ok).length,
+      results,
+    };
+  }
+
+  return {
+    register,
+    compileAndRegister,
+    get,
+    list,
+    replay,
+    replayBatch,
+  };
+}

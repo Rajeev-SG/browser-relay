@@ -77,6 +77,7 @@
   },
   "exports": {
     ".": "./server/relay-server.js",
-    "./sdk": "./server/sdk.js"
+    "./sdk": "./server/sdk.js",
+    "./workflow": "./server/workflow.js"
   }
 }
