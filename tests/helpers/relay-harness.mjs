@@ -26,18 +26,18 @@ export async function waitFor(fn, { timeoutMs = 3000, intervalMs = 25, message =
   throw new Error(message);
 }
 
-export async function startRelay(t, env = {}) {
+export async function startRelay(t, env = {}, host = '127.0.0.1') {
   const port = await getFreePort();
   const child = spawn(process.execPath, ['server/relay-server.js'], {
     cwd: new URL('../..', import.meta.url),
-    env: { ...process.env, BROWSER_RELAY_HOST: '127.0.0.1', BROWSER_RELAY_PORT: String(port), ...env },
+    env: { ...process.env, BROWSER_RELAY_HOST: host, BROWSER_RELAY_PORT: String(port), ...env },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   let output = '';
   child.stdout.on('data', (c) => { output += c; });
   child.stderr.on('data', (c) => { output += c; });
   t.after(() => { if (!child.killed) child.kill('SIGTERM'); });
-  await waitFor(async () => (await fetch(`http://127.0.0.1:${port}/`, { signal: AbortSignal.timeout(500) })).ok,
+  await waitFor(async () => (await fetch(`http://${host}:${port}/`, { signal: AbortSignal.timeout(500) })).ok,
     { timeoutMs: 5000, message: `relay did not start on ${port}\n${output}` });
   return { port, child, output: () => output };
 }

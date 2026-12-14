@@ -1333,22 +1333,37 @@ function cancelExtensionTask(taskId, sessionId) {
   }).catch(() => {});
 }
 
+const MAX_WS_PENDING = 64;
+const isLoopbackAddress = (addr) => /^(127\.|::1$|::ffff:127\.)/.test(String(addr || ""));
+
 clientWss.on("connection", (ws) => {
   const inflight = new Map();
+  const pending = new Set();
+  const reply = (msg) => { if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(msg)); };
   ws.on("message", async (raw) => {
     let req;
     try { req = JSON.parse(typeof raw === "string" ? raw : raw.toString()); }
-    catch { return; }
+    catch { return reply({ id: null, ok: false, status: 400, code: "invalid_request", message: "WS RPC frames must be JSON" }); }
+    // Validate the envelope before touching any field.
     const id = req?.id;
-    const method = String(req?.method || "GET").toUpperCase();
-    const rawPath = String(req?.path || "");
-    const body = req?.body && typeof req.body === "object" ? req.body : {};
-    if (id === undefined || !rawPath.startsWith("/api/")) {
-      if (ws.readyState === WebSocket.OPEN)
-        ws.send(JSON.stringify({ id, ok: false, status: 400, code: "invalid_request", message: "Invalid WS RPC request" }));
-      return;
+    if (!req || typeof req !== "object" || !((typeof id === "string" && id.length <= 128) || Number.isSafeInteger(id))
+        || (req.method !== undefined && typeof req.method !== "string") || typeof req.path !== "string"
+        || (req.body !== undefined && req.body !== null && (typeof req.body !== "object" || Array.isArray(req.body)))) {
+      return reply({ id: typeof id === "string" || Number.isSafeInteger(id) ? id : null, ok: false, status: 400, code: "invalid_request", message: "WS RPC needs {id: string|integer, method?: string, path: string, body?: object}" });
     }
-    const url = new URL(rawPath, "http://relay.local");
+    const method = (req.method || "GET").toUpperCase();
+    const rawPath = req.path;
+    const body = req.body ? { ...req.body } : {};
+    if (!rawPath.startsWith("/api/") || !["GET", "POST"].includes(method))
+      return reply({ id, ok: false, status: 400, code: "invalid_request", message: "Invalid WS RPC request" });
+    if (pending.has(id))
+      return reply({ id, ok: false, status: 409, code: "duplicate_request_id", message: "A request with this id is still pending on this connection" });
+    if (pending.size >= MAX_WS_PENDING)
+      return reply({ id, ok: false, status: 429, code: "too_many_pending", message: `At most ${MAX_WS_PENDING} pending requests per connection` });
+    pending.add(id);
+    let url;
+    try { url = new URL(rawPath, "http://relay.local"); }
+    catch { pending.delete(id); return reply({ id, ok: false, status: 400, code: "invalid_request", message: "Invalid path" }); }
     const path = url.pathname;
     try {
       if (method === "GET" && path === "/api/debug") {
@@ -1392,6 +1407,8 @@ clientWss.on("connection", (ws) => {
         const code = err instanceof ApiError ? err.code : "internal_error";
         ws.send(JSON.stringify({ id, ok: false, status, code, message: err instanceof Error ? err.message : String(err), ...(entry ? { taskId: entry.taskId, cancellationRequested: true } : {}) }));
       }
+    } finally {
+      pending.delete(id);
     }
   });
   ws.on("close", () => {
@@ -1413,8 +1430,9 @@ server.on("upgrade", (req, socket, head) => {
   }
 
   if (pathname === "/ws") {
-    // Reject browser-originated WebSockets to preserve local-only security boundary.
-    if (req.headers.origin) { socket.write("HTTP/1.1 403 Forbidden\r\n\r\n"); socket.destroy(); return; }
+    // Unauthenticated automation endpoint: loopback peers only, whatever the
+    // bind host, and never from a browser page.
+    if (req.headers.origin || !isLoopbackAddress(req.socket.remoteAddress)) { socket.write("HTTP/1.1 403 Forbidden\r\n\r\n"); socket.destroy(); return; }
     clientWss.handleUpgrade(req, socket, head, (ws) => clientWss.emit("connection", ws, req));
     return;
   }

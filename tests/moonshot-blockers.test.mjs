@@ -352,3 +352,47 @@ test('Blocker 6: the interrupted action and expression asserts count as possible
   assert.equal(countMutations([{ type: 'mystery' }], 1), 1, 'unknown types are not read-only');
   assert.equal(countMutations([click], null), null);
 });
+
+test('Should-fix: WS RPC rejects duplicate pending ids, caps pending requests and validates envelopes', async (t) => {
+  const { startRelay, connectExecutor } = await import('./helpers/relay-harness.mjs');
+  const { WebSocket } = await import('ws');
+  const { once } = await import('node:events');
+  const relay = await startRelay(t);
+  await connectExecutor(t, relay.port, async (_m, path) => (path === '/api/actions' ? new Promise(() => {}) : { ok: true }));
+  const ws = new WebSocket(`ws://127.0.0.1:${relay.port}/ws`);
+  await once(ws, 'open');
+  t.after(() => ws.terminate());
+  const replies = [];
+  ws.on('message', (raw) => replies.push(JSON.parse(raw.toString())));
+  const send = (msg) => ws.send(JSON.stringify(msg));
+  const body = { tabId: 't_AAAAAAAAAA', sessionId: 's1', actions: [{ type: 'key', key: 'Enter' }] };
+  send({ id: 'dup', method: 'POST', path: '/api/actions', body });
+  send({ id: 'dup', method: 'POST', path: '/api/actions', body });
+  send({ id: 'bad', method: 7, path: '/api/actions' });
+  send({ id: { x: 1 }, path: '/api/tabs' });
+  for (let i = 0; i < 70; i++) send({ id: `p${i}`, method: 'POST', path: '/api/actions', body });
+  const { waitFor } = await import('./helpers/relay-harness.mjs');
+  await waitFor(() => replies.filter((r) => r.code === 'too_many_pending').length >= 7);
+  assert.equal(replies.find((r) => r.id === 'dup')?.code, 'duplicate_request_id');
+  assert.equal(replies.find((r) => r.id === 'bad')?.code, 'invalid_request');
+  assert.ok(replies.some((r) => r.id === null && r.code === 'invalid_request'));
+  assert.equal(replies.filter((r) => r.code === 'too_many_pending').length, 7, '63 + dup = 64 pending, the rest refused');
+});
+
+test('Should-fix: /ws refuses non-loopback peers even when the relay binds a wider host', async (t) => {
+  const os = await import('node:os');
+  const lan = Object.values(os.networkInterfaces()).flat().find((i) => i && i.family === 'IPv4' && !i.internal);
+  if (!lan) return t.skip('no non-loopback IPv4 interface');
+  const { startRelay } = await import('./helpers/relay-harness.mjs');
+  const { WebSocket } = await import('ws');
+  // Bind only to the LAN address for the life of this test; no extension attaches.
+  const relay = await startRelay(t, { BROWSER_RELAY_HOST: lan.address }, lan.address);
+  const ws = new WebSocket(`ws://${lan.address}:${relay.port}/ws`);
+  const status = await new Promise((resolve) => {
+    ws.on('unexpected-response', (_req, res) => resolve(res.statusCode));
+    ws.on('open', () => resolve(101));
+    ws.on('error', () => resolve('error'));
+  });
+  ws.terminate();
+  assert.equal(status, 403);
+});
