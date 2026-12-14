@@ -1795,26 +1795,54 @@ export function createAutomation({
       }
       return { dragged: true, end };
     }
-    const mouseOps = [
-      cdp(tabId, "Input.dispatchMouseEvent", { type: "mouseMoved", ...at }),
-    ];
-    for (let i = 1; i <= clickCount; i++) {
-      mouseOps.push(
-        cdp(tabId, "Input.dispatchMouseEvent", {
+    const isChildFrame = !!(
+      node?.frameId &&
+      state(tabId).frames?.[0]?.id &&
+      node.frameId !== state(tabId).frames[0].id
+    );
+    if (isChildFrame) {
+      // Child iframes require compositor hit-test settlement and strictly sequential
+      // mouseMoved -> mousePressed -> mouseReleased delivery so Chromium routes the
+      // click into the subframe rather than dropping it on the parent frame.
+      await awaitPaint(tabId);
+      await cdp(tabId, "Input.dispatchMouseEvent", { type: "mouseMoved", ...at });
+      for (let i = 1; i <= clickCount; i++) {
+        await cdp(tabId, "Input.dispatchMouseEvent", {
           type: "mousePressed",
           ...at,
           button,
           clickCount: i,
-        }),
-        cdp(tabId, "Input.dispatchMouseEvent", {
+        });
+        await cdp(tabId, "Input.dispatchMouseEvent", {
           type: "mouseReleased",
           ...at,
           button,
           clickCount: i,
-        }),
-      );
+        });
+      }
+      await awaitPaint(tabId);
+    } else {
+      const mouseOps = [
+        cdp(tabId, "Input.dispatchMouseEvent", { type: "mouseMoved", ...at }),
+      ];
+      for (let i = 1; i <= clickCount; i++) {
+        mouseOps.push(
+          cdp(tabId, "Input.dispatchMouseEvent", {
+            type: "mousePressed",
+            ...at,
+            button,
+            clickCount: i,
+          }),
+          cdp(tabId, "Input.dispatchMouseEvent", {
+            type: "mouseReleased",
+            ...at,
+            button,
+            clickCount: i,
+          }),
+        );
+      }
+      await Promise.all(mouseOps);
     }
-    await Promise.all(mouseOps);
     if (type === "check") {
       const after = await callTarget("checkState");
       if (after.checked !== action.checked)
