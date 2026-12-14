@@ -248,7 +248,7 @@ export async function runAdaptiveTask({
       });
       browserTimeMs += performance.now() - tb0;
 
-      const outcome = confirmOutcome(actRes, parsed.done ? plannedVerify.length : 0);
+      const outcome = confirmOutcome(actRes, planned.length, parsed.done ? plannedVerify.length : 0);
       if (!outcome.completed || (parsed.done && !outcome.verified)) {
         lastError = `${actRes?.code || "unconfirmed"}: ${actRes?.message || "batch did not report a completed, verified task"}`;
         const done = actRes?.task?.completedActions ?? null;

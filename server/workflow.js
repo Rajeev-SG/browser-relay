@@ -129,16 +129,20 @@ export function countMutations(actions, completed, failureCode) {
 }
 
 /**
- * A replay counts as verified only when the browser reports a completed task
- * and every verify assertion came back `asserted: true`. Anything else
- * (missing task, unknown status, fewer confirmed assertions) is unverified.
+ * A run counts as verified only when the browser reports a completed task
+ * and the result slot of every required assertion (the `verifyCount` actions
+ * after the first `actionCount`) is an assert with `asserted: true`. Other
+ * asserts elsewhere in the task do not count towards it.
  */
-export function confirmOutcome(res, verifyCount) {
+export function confirmOutcome(res, actionCount, verifyCount) {
   if (!res || res.ok !== true) return { completed: false, verified: false };
   const task = res.task;
   if (!task || task.status !== "completed") return { completed: false, verified: false };
-  const asserted = (task.results || []).filter((r) => r?.type === "assert" && r.asserted === true).length;
-  return { completed: true, verified: verifyCount > 0 && asserted >= verifyCount };
+  const results = Array.isArray(task.results) ? task.results : [];
+  let verified = verifyCount > 0;
+  for (let i = actionCount; i < actionCount + verifyCount; i++)
+    if (results[i]?.type !== "assert" || results[i].asserted !== true) verified = false;
+  return { completed: true, verified };
 }
 
 /**
@@ -207,15 +211,18 @@ export function createWorkflowEngine({ request, sessionId = "workflow-engine" } 
       });
       const elapsedMs = performance.now() - t0;
       st.totalMs += elapsedMs;
-      const outcome = confirmOutcome(res, materialized.verifyActions.length);
-      if (!outcome.completed) {
+      const verifyCount = materialized.verifyActions.length;
+      const outcome = confirmOutcome(res, materialized.actions.length, verifyCount);
+      if (!outcome.completed || (verifyCount > 0 && !outcome.verified)) {
         st.fallbacks++;
         const completedActions = res?.task?.completedActions ?? (res?.code === "precondition_failed" ? 0 : null);
+        const unverified = outcome.completed;
         return {
           ok: false,
+          verified: false,
           fallbackRequired: true,
-          code: res?.code || "workflow_unconfirmed",
-          message: res?.message || "Replay did not report a completed task",
+          code: unverified ? "verification_unconfirmed" : res?.code || "workflow_unconfirmed",
+          message: unverified ? "Replay completed but a required verification was not confirmed" : res?.message || "Replay did not report a completed task",
           elapsedMs,
           completedActions,
           // null = unknown; the caller must assume the page may have changed.
@@ -306,8 +313,9 @@ export function createWorkflowEngine({ request, sessionId = "workflow-engine" } 
         const sub = batchRes.results?.[idx];
         st.hits++;
         st.totalMs += waveMs / slice.length;
-        const outcome = sub?.ok === true ? confirmOutcome(sub.result, template.verifyActions?.length || 0) : { completed: false, verified: false };
-        const ok = outcome.completed;
+        const verifyCount = template.verifyActions?.length || 0;
+        const outcome = sub?.ok === true ? confirmOutcome(sub.result, template.actions.length, verifyCount) : { completed: false, verified: false };
+        const ok = outcome.completed && (verifyCount === 0 || outcome.verified);
         if (ok) st.successes++;
         else st.fallbacks++;
         results[offset + idx] = {
@@ -316,7 +324,7 @@ export function createWorkflowEngine({ request, sessionId = "workflow-engine" } 
           ok,
           verified: outcome.verified,
           fallbackRequired: !ok,
-          code: ok ? undefined : sub?.code || sub?.result?.code || "workflow_unconfirmed",
+          code: ok ? undefined : outcome.completed ? "verification_unconfirmed" : sub?.code || sub?.result?.code || "workflow_unconfirmed",
           message: ok ? undefined : sub?.message || sub?.result?.message,
           waveMs,
         };

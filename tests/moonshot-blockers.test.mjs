@@ -484,3 +484,22 @@ test('Re-review 3: WS does not dispatch for a socket that closed while waiting f
   const sessions = ext.calls.filter((c) => c.path === '/api/actions').map((c) => c.body.sessionId);
   assert.deepEqual(sessions, ['s1'], 'nothing dispatched for the closed socket');
 });
+
+test('Re-review 4: replay and batch replay fail when a required assertion slot is unconfirmed', async () => {
+  const { createWorkflowEngine } = await import('../server/workflow.js');
+  const tpl = { id: 'wf', urlPattern: 'https://app.test/*', actions: [{ type: 'assert', target: { selector: '#pre' } }, { type: 'click', target: { selector: '#go' } }], verifyActions: [{ type: 'assert', target: { selector: '#done' } }] };
+  // Completed task: an earlier assert passed, but the required verify slot is a wait.
+  const task = { status: 'completed', completedActions: 3, results: [{ type: 'assert', asserted: true }, { type: 'click' }, { type: 'wait', matched: true }] };
+  const engine = createWorkflowEngine({ request: async (_m, path, body) => (path === '/api/batch'
+    ? { ok: true, results: body.requests.map(() => ({ ok: true, result: { ok: true, task } })) }
+    : { ok: true, task }), experimental: true });
+  engine.compileAndRegister(tpl);
+  const replay = await engine.replay('wf', { tabId: 't_AAAAAAAAAA' });
+  assert.equal(replay.ok, false);
+  assert.equal(replay.fallbackRequired, true);
+  assert.equal(replay.code, 'verification_unconfirmed');
+  const batch = await engine.replayBatch('wf', [{}], { workers: [{ tabId: 't_AAAAAAAAAA', sessionId: 's1' }] });
+  assert.equal(batch.ok, false);
+  assert.equal(batch.results[0].ok, false);
+  assert.equal(batch.results[0].fallbackRequired, true);
+});
