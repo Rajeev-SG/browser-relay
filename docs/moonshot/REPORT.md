@@ -3,13 +3,88 @@
 **Branch:** `Rajeev-SG/relay-moonshot` (reconciled onto `rajeev/main` @ `74d0e512`, upstream MIT license and attribution intact)
 **Measured:** 2026-12-14 | **Platform:** macOS arm64 | **Node:** `v24.14.0` | **Chrome:** `153.0.8010.12` (isolated Playwright Chromium) | **Pinned LLM:** `z-ai/glm-5.3-flash` via OpenRouter (`provider.sort: "latency"`, Makora published rates `$0.075/M` in, `$0.0375/M` cached, `$0.25/M` out)
 
+## 0. After the independent review: what a normal client sees
+
+The GPT 6.2 Sol review ([REVIEW.md](REVIEW.md)) found six blockers. They are fixed on this branch, one commit each, with a regression test that fails before its fix and passes after (`tests/moonshot-blockers.test.mjs`, plus the real-Chromium `tests/browser-blockers.test.mjs`). Four cheap should-fix items are also fixed. **Unit suite: 188 pass, 0 fail, 10 skipped (was 174/9). Real-extension browser suite: 40/40 (39 existing + 1 new).** The fixes did not cost measurable latency: the frozen protocol suite and the parallel track moved by noise only (tables below).
+
+**Honest multipliers for a normal client** (plain HTTP SDK, default `actions` path, no `fastPath`, no workflow cache, no model) against deployed `74d0e512`:
+
+| Workload | Multiplier | Source |
+|---|---:|---|
+| Uncached `observe` on four public sites (median) | **1.81×–4.90×** | [heldout-real-sites-fixed.json](../../bench/results/heldout-real-sites-fixed.json) |
+| `read` on four public sites (median) | **1.77×–7.05×** | same |
+| `scroll` on three public sites | **≈1.0×** (64–65 ms both) | same |
+| Click that navigates (one sample per site, two sites) | **0.64× and 1.09×** (no reliable gain) | same |
+| Multi-step local fixture tasks, 0 ms RTT (6 tasks) | **1.01×–8.32×** (median 2.30×) | [final-dev-heldout-fixed.json](../../bench/results/final-dev-heldout-fixed.json) |
+| Same tasks, 20 ms RTT | **1.15×–3.62×** | same |
+| Same tasks, 80 ms RTT | **0.93×–2.01×** (iframe task is 7% slower) | same |
+
+The large figures in section 1 (hundreds to thousands ×) are **repeat-workflow** figures (a compiled workflow replayed with zero model calls, compared with a model-driven baseline) and **local-fixture throughput** figures (zero-delay fixtures, batched transport, compared with one request at a time). They are real measurements but have different work and denominators; they are not what an ordinary client call gets faster by.
+
+### 0.1 Review fixes, one commit per blocker
+
+| Blocker | Commit(s) | What changed | Regression test |
+|---|---|---|---|
+| 1. `/api/batch` and writes dispatched without Origin/JSON checks | `8c081ea` + `1652284` | One gate before every `/api` route: page Origin or cross-site fetch → 403; write without `application/json` → 415; extension origin must match the connected executor | Blocker 1 (8 rejected request shapes, zero dispatches) |
+| 2. Compound page program kept acting after cancel/timeout | `bdd6836` + `0658586` | Per-run stop hook checked at every action boundary and in waits; the tab stays queued until the stop is confirmed and the program winds down. Hook is a frozen, non-configurable closure the page cannot remove | Blocker 2 unit tests + real-Chromium late-click test |
+| 3. No cancellation mapping for batch/WS; SDK TDZ bug | `575de6c` | Batch is a task; children get job ids up front, cancel reaches queued/running/unsubmitted children, status shows per-child progress; WS SDK cancels server work on abort/timeout and returns the task; WS route cancels on relay-side failure | Blocker 3 (batch cancel; WS abort/timeout/pre-aborted/failure) |
+| 4. Verification could pass without verifying | `73f2ad3` | Expression asserts must yield boolean `true` (promises awaited); replay/planner success needs a completed task and one confirmed assertion per verify step; empty `done` turn rejected | Blocker 4 (2 tests) |
+| 5. `urlPattern` ignored | `a203148` | `expectUrl` precondition checked in the browser inside the job before any step; required for workflows; sent per batch item | Blocker 5 (wrong-site replay runs nothing; matching batch item still runs) |
+| 6. Drift fallback after partial writes; compile from incomplete traces | `1a54fe5` + `a2a551c` | Fallback only when nothing changed or the workflow is declared idempotent, else `partial_replay`; interrupted action and expression asserts count as possible writes; compile only complete verified traces from an untouched page | Blocker 6 (2 tests) |
+
+Should-fix items fixed: observe cache keyed on the requested representation and a live mutation generation (`5391d98`); `/ws` loopback-only, envelope validation, duplicate-id rejection and a 64-request pending cap (`00e6293`); SDK batch session on GET children (`4731886`).
+
+Should-fix items **left open**: main-frame mouse/key pipelining and synthetic events on the compound path (needs a compatibility gate design); whole-document rescans in CSS waits and shadow-root observation; nested frame scope linking order; model-facing data minimisation and a declarative-only assertion allowlist for the adaptive planner (expression asserts are still accepted from the model); typed parameter binding in `compileWorkflow`; explicit feature checks for mixed daemon/extension versions (protocol is still 2); the duplicated WS tab-list handler (nit).
+
+### 0.2 Frozen protocol suite after the fixes (`4731886`, N=7 warm + 1 cold, `actions`)
+
+All 126 warm and 18 cold runs passed.
+
+| Task (split) | 0 ms: B → fixed (×) | 20 ms: B → fixed (×) | 80 ms: B → fixed (×) |
+|---|---:|---:|---:|
+| `dev_invoice_form` | 327.5 → 148.5 ms (2.21×) | 358.9 → 184.8 ms (1.94×) | 496.8 → 303.5 ms (1.64×) |
+| `dev_todomvc_local` | 209.4 → 25.2 ms (8.32×) | 254.7 → 70.4 ms (3.62×) | 365.1 → 181.7 ms (2.01×) |
+| `dev_table_queue` | 222.7 → 64.3 ms (3.46×) | 255.7 → 106.8 ms (2.39×) | 385.1 → 228.0 ms (1.69×) |
+| `heldout_checkout` | 255.0 → 107.1 ms (2.38×) | 273.0 → 150.7 ms (1.81×) | 415.3 → 268.5 ms (1.55×) |
+| `heldout_shadow_iframe` | 99.4 → 98.7 ms (1.01×) | 148.2 → 129.1 ms (1.15×) | 244.9 → 264.2 ms (0.93×) |
+| `heldout_dashboard` | 357.7 → 174.2 ms (2.05×) | 401.2 → 228.8 ms (1.75×) | 514.9 → 346.2 ms (1.49×) |
+
+Parallel track (`invoice?delay=0`, 48 tasks, local fixture): c1 98.6, c4 298.9, c8 272.1, c12 229.4 tasks/s (48/48 each), versus 95.8 / 296.5 / 272.4 / 220.7 before the fixes.
+
+### 0.3 Public-site holdout after the fixes (same limits as the review)
+
+Run once with `BENCH_BRANCH_REF=4731886 node bench/heldout-real-sites.mjs`. Cells: passed/attempted · p50 / p95 ms. Analytics blocked (10 aborted), 88 other disallowed requests aborted, 7 fetch errors, no document cap reached, each document fetched 3 times. No model calls.
+
+| Site | Task | Deployed `74d0e512` | Fixed branch | Fixed branch, `fastPath` |
+|---|---|---:|---:|---:|
+| rajeevg.com | Observe | 5/5 · 48.07 / 51.14 | 5/5 · 9.82 / 17.16 | 5/5 · 11.88 / 17.15 |
+| rajeevg.com | Read | 5/5 · 34.22 / 45.25 | 5/5 · 10.57 / 12.37 | 5/5 · 10.12 / 10.99 |
+| rajeevg.com | Scroll | 5/5 · 64.99 / 65.16 | 5/5 · 64.31 / 65.88 | 5/5 · 64.65 / 64.93 |
+| rajeevg.com | Click to navigate | 1/1 · 173.16 | 1/1 · 269.28 | 1/1 · 155.49 |
+| paidmediadecoded.com | Observe | 5/5 · 76.40 / 87.48 | 5/5 · 39.52 / 48.12 | 5/5 · 40.84 / 54.88 |
+| paidmediadecoded.com | Read | 5/5 · 68.07 / 76.33 | 5/5 · 38.38 / 42.46 | 5/5 · 41.13 / 42.20 |
+| paidmediadecoded.com | Scroll | 5/5 · 65.38 / 66.61 | 5/5 · 64.71 / 65.63 | 5/5 · 64.77 / 67.51 |
+| paidmediadecoded.com | Click to navigate | 1/1 · 364.31 | 1/1 · 335.10 | 1/1 · 249.45 |
+| thetradehero.com | Observe | 5/5 · 49.74 / 61.31 | 5/5 · 27.51 / 45.40 | 5/5 · 28.70 / 43.01 |
+| thetradehero.com | Read | 5/5 · 50.78 / 53.88 | 5/5 · 26.22 / 27.29 | 5/5 · 26.09 / 27.23 |
+| thetradehero.com | Scroll | 5/5 · 64.96 / 66.04 | 5/5 · 65.52 / 65.96 | 5/5 · 64.95 / 65.42 |
+| thetradehero.com | Click to navigate | 0/1 | 0/1 | 0/1 |
+| singulyr.com | Observe | 5/5 · 32.99 / 42.38 | 5/5 · 6.75 / 11.48 | 5/5 · 9.15 / 14.60 |
+| singulyr.com | Read | 5/5 · 33.35 / 34.55 | 5/5 · 4.73 / 5.64 | 5/5 · 4.98 / 5.42 |
+| singulyr.com | Scroll | 0/5 | 0/5 | 0/5 |
+| singulyr.com | Click to navigate | 0/1 | 0/1 | 0/1 |
+
+Each configuration passed 57/64, the same as in the review: TradeHero and Singulyr expose no link that meets the public-content rule, and Singulyr fails the independent scroll check in every build. Click timings are single samples and include navigation.
+
 ---
 
 ## 1. Executive Summary
 
-Starting from verified baseline parity between **(A) upstream `v1.5.4` (`973434bc6b`)** and **(B) deployed `rajeev/main` (`74d0e512`)**, six incremental, independently benchmarked commits pushed Browser Relay past **1,000× on throughput and amortized LLM cost**, **>500× on repeated-workflow latency**, and **1.8×–4.7× faster than direct Playwright CDP on 6/6 dev and held-out tasks**, while keeping all 158 unit tests and all 39 real-extension browser regression tests green.
+> **Read section 0 first.** The table below keeps the original headline figures. They are **repeat-workflow** (compiled replay, zero model calls) and **local-fixture throughput** numbers, not per-call speedups for a normal client.
 
-| Headline Metric | Baseline B (`74d0e512`) | Moonshot Final (`f7b678e`) | Multiplier | Raw Artifact |
+Starting from verified baseline parity between **(A) upstream `v1.5.4` (`973434bc6b`)** and **(B) deployed `rajeev/main` (`74d0e512`)**, six incremental, independently benchmarked commits pushed Browser Relay past **1,000× on throughput and amortized LLM cost**, **>500× on repeated-workflow latency**, and **1.8×–4.7× faster than direct Playwright CDP on 6/6 dev and held-out tasks**, while keeping all 158 unit tests and all 39 real-extension browser regression tests green at the time (now 188 unit and 40 browser tests after the review fixes).
+
+| Headline metric (repeat-workflow / local-fixture) | Baseline B (`74d0e512`) | Moonshot Final (`f7b678e`) | Multiplier | Raw Artifact |
 |---|---:|---:|---:|---|
 | **Verified throughput (4 parallel isolated tabs, `/api/batch` + `/ws` + `fastPath` + `assert`, 0ms RTT)** | 0.246 tasks/s *(LLM single-tab)* / 13.41 tasks/s *(actions c1)* / 103.9 tasks/s *(actions c12)* | **1,033.51 tasks/s** *(24/24 pass, 3.64ms wave p50, 0.97ms/task)* | **4,201×** vs LLM / **77.1×** vs actions c1 / **9.95×** vs actions c12 | [opt4-transport-batch.json](../../bench/results/opt4-transport-batch.json) |
 | **Compiled LLM workflow parallel wave (100 unique parameterized invoices, 4 tabs)** | 0.246 tasks/s, `$0.0008998`/task | **924.55 tasks/s** *(100/100 verified in 108.2ms)*, **`$0.00000087`/task** *(amortized over 101 real runs)* | **3,758×** throughput / **1,034×** lower cost *(10,225× over 1,000 runs)* | [opt5-6-e2e-moonshot.json](../../bench/results/opt5-6-e2e-moonshot.json) |
@@ -170,7 +245,8 @@ Raw data: [bench/results/final-dev-heldout.json](../../bench/results/final-dev-h
 
 ### 7.1 Preserved Security, Isolation & Compatibility
 - **Tab & Session Lease Isolation:** Verified both in unit tests (`tests/moonshot-features.test.mjs`) and live `/api/batch` runs (`iso=true` across c4–c16): another session attempting to access a claimed tab inside `/api/batch` is rejected with `tab_claimed` (409).
-- **Local WebSocket Security:** `/ws` rejects any upgrade carrying a browser `Origin` header (`403 Forbidden`), matching `/cdp`.
+- **Local WebSocket Security:** `/ws` rejects any upgrade carrying a browser `Origin` header and any non-loopback peer (`403 Forbidden`), validates frames, rejects duplicate pending ids and caps pending requests at 64 per connection.
+- **HTTP API boundary:** every `/api` route rejects browser page Origins and cross-site fetches (403) and writes without `application/json` (415) before dispatch.
 - **Trusted Input Semantics:** Foreground `/api/actions` without `fastPath: true` continues to dispatch trusted CDP mouse/keyboard events (`e.isTrusted === true`, proven by `browser-reliability.test.mjs`). `fastPath: true` is explicit opt-in for DOM-compatible workflows (and automatic on background tabs where Chromium already drops CDP mouse events).
 - **Backward Compatibility:** All 150 pre-existing unit tests (+8 new = **158/158**) and all **39/39** real-extension browser tests pass unmodified.
 
@@ -191,7 +267,7 @@ Use Node 24 (`/usr/local/bin/node` on this Mac). Never touch ports `18795–1879
 # 1. Install local dependencies (never global, skip postinstall service hook)
 npm ci --ignore-scripts
 
-# 2. Run full unit (158) + real-extension browser (39) regression suites
+# 2. Run full unit (188) + real-extension browser (40) regression suites
 PATH="/usr/local/bin:$PATH" npm test
 PATH="/usr/local/bin:$PATH" npm run test:browser
 
@@ -213,4 +289,9 @@ PATH="/usr/local/bin:$PATH" node bench/run-bench.mjs \
   --builds final_moonshot:WORKTREE --split all --rtts 0,20,80 --runs 7 \
   --modes protocol,parallel --concurrency 1,4,8,12 --parallel-count 48 \
   --include-live --out final-dev-heldout.json
+
+# 7. Review-fix re-measurement (section 0)
+PATH="/usr/local/bin:$PATH" node bench/run-bench.mjs --builds fixed:WORKTREE --split all \
+  --rtts 0,20,80 --runs 7 --modes protocol,parallel --parallel-count 48 --out final-dev-heldout-fixed.json
+BENCH_BRANCH_REF=4731886 PATH="/usr/local/bin:$PATH" node bench/heldout-real-sites.mjs bench/results/heldout-real-sites-fixed.json
 ```

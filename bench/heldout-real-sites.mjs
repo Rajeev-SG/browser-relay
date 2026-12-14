@@ -11,10 +11,12 @@ const sites = [
   { host: "thetradehero.com", brand: /trade\s*hero/i, content: /^(?:about|blog|guides|services|directory|how-it-works|resources|faq|homeowners|plumbing|electrician|handyman|aircon)(?:\/|$)/i },
   { host: "singulyr.com", brand: /singulyr/i, content: /^(?:about|blog|insights|case-studies|work|services|resources|solutions|articles)(?:\/|$)/i },
 ];
+// BENCH_BRANCH_REF re-measures a later branch commit with the same limits.
+const branchRef = process.env.BENCH_BRANCH_REF || "da22563";
 const modes = [
   { name: "baseline", ref: "74d0e512", fastPath: false },
-  { name: "branch", ref: "da22563", fastPath: false },
-  { name: "branch-fast", ref: "da22563", fastPath: true },
+  { name: "branch", ref: branchRef, fastPath: false },
+  { name: "branch-fast", ref: branchRef, fastPath: true },
 ];
 const repetitions = { observe: 5, read: 5, scroll: 5, click: 1 };
 const maxDocumentRequests = 4;

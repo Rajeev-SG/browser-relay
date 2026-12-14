@@ -1,0 +1,1275 @@
+{
+  "measuredAt": "2026-12-14T19:59:19.756Z",
+  "node": "v24.14.0",
+  "repetitions": {
+    "observe": 5,
+    "read": 5,
+    "scroll": 5,
+    "click": 1
+  },
+  "maxDocumentRequests": 4,
+  "variants": {
+    "baseline": {
+      "ref": "74d0e512",
+      "fastPath": false,
+      "sites": {
+        "rajeevg.com": {
+          "destination": "/blog",
+          "tasks": {
+            "observe": {
+              "passed": 5,
+              "total": 5,
+              "p50": 48.07,
+              "p95": 51.14,
+              "runs": [
+                {
+                  "pass": true,
+                  "ms": 51.45
+                },
+                {
+                  "pass": true,
+                  "ms": 43.01
+                },
+                {
+                  "pass": true,
+                  "ms": 49.89
+                },
+                {
+                  "pass": true,
+                  "ms": 48.07
+                },
+                {
+                  "pass": true,
+                  "ms": 33.07
+                }
+              ]
+            },
+            "read": {
+              "passed": 5,
+              "total": 5,
+              "p50": 34.22,
+              "p95": 45.25,
+              "runs": [
+                {
+                  "pass": true,
+                  "ms": 34.44
+                },
+                {
+                  "pass": true,
+                  "ms": 47.95
+                },
+                {
+                  "pass": true,
+                  "ms": 32.09
+                },
+                {
+                  "pass": true,
+                  "ms": 34.22
+                },
+                {
+                  "pass": true,
+                  "ms": 32.28
+                }
+              ]
+            },
+            "scroll": {
+              "passed": 5,
+              "total": 5,
+              "p50": 64.99,
+              "p95": 65.16,
+              "runs": [
+                {
+                  "pass": true,
+                  "ms": 54.31
+                },
+                {
+                  "pass": true,
+                  "ms": 64.41
+                },
+                {
+                  "pass": true,
+                  "ms": 65.2
+                },
+                {
+                  "pass": true,
+                  "ms": 64.99
+                },
+                {
+                  "pass": true,
+                  "ms": 65.01
+                }
+              ]
+            },
+            "click": {
+              "passed": 1,
+              "total": 1,
+              "p50": 173.16,
+              "p95": 173.16,
+              "runs": [
+                {
+                  "pass": true,
+                  "ms": 173.16
+                }
+              ]
+            }
+          }
+        },
+        "paidmediadecoded.com": {
+          "destination": "/learn/where-your-ad-money-goes",
+          "tasks": {
+            "observe": {
+              "passed": 5,
+              "total": 5,
+              "p50": 76.4,
+              "p95": 87.48,
+              "runs": [
+                {
+                  "pass": true,
+                  "ms": 87.79
+                },
+                {
+                  "pass": true,
+                  "ms": 74.9
+                },
+                {
+                  "pass": true,
+                  "ms": 76.4
+                },
+                {
+                  "pass": true,
+                  "ms": 68.06
+                },
+                {
+                  "pass": true,
+                  "ms": 86.26
+                }
+              ]
+            },
+            "read": {
+              "passed": 5,
+              "total": 5,
+              "p50": 68.07,
+              "p95": 76.33,
+              "runs": [
+                {
+                  "pass": true,
+                  "ms": 78.04
+                },
+                {
+                  "pass": true,
+                  "ms": 67.34
+                },
+                {
+                  "pass": true,
+                  "ms": 68.07
+                },
+                {
+                  "pass": true,
+                  "ms": 66.38
+                },
+                {
+                  "pass": true,
+                  "ms": 69.47
+                }
+              ]
+            },
+            "scroll": {
+              "passed": 5,
+              "total": 5,
+              "p50": 65.38,
+              "p95": 66.61,
+              "runs": [
+                {
+                  "pass": true,
+                  "ms": 48.08
+                },
+                {
+                  "pass": true,
+                  "ms": 66.2
+                },
+                {
+                  "pass": true,
+                  "ms": 65.38
+                },
+                {
+                  "pass": true,
+                  "ms": 66.71
+                },
+                {
+                  "pass": true,
+                  "ms": 63.12
+                }
+              ]
+            },
+            "click": {
+              "passed": 1,
+              "total": 1,
+              "p50": 364.31,
+              "p95": 364.31,
+              "runs": [
+                {
+                  "pass": true,
+                  "ms": 364.31
+                }
+              ]
+            }
+          }
+        },
+        "thetradehero.com": {
+          "tasks": {
+            "observe": {
+              "passed": 5,
+              "total": 5,
+              "p50": 49.74,
+              "p95": 61.31,
+              "runs": [
+                {
+                  "pass": true,
+                  "ms": 59.01
+                },
+                {
+                  "pass": true,
+                  "ms": 61.88
+                },
+                {
+                  "pass": true,
+                  "ms": 49.07
+                },
+                {
+                  "pass": true,
+                  "ms": 47.5
+                },
+                {
+                  "pass": true,
+                  "ms": 49.74
+                }
+              ]
+            },
+            "read": {
+              "passed": 5,
+              "total": 5,
+              "p50": 50.78,
+              "p95": 53.88,
+              "runs": [
+                {
+                  "pass": true,
+                  "ms": 47.67
+                },
+                {
+                  "pass": true,
+                  "ms": 54.02
+                },
+                {
+                  "pass": true,
+                  "ms": 45.57
+                },
+                {
+                  "pass": true,
+                  "ms": 53.32
+                },
+                {
+                  "pass": true,
+                  "ms": 50.78
+                }
+              ]
+            },
+            "scroll": {
+              "passed": 5,
+              "total": 5,
+              "p50": 64.96,
+              "p95": 66.04,
+              "runs": [
+                {
+                  "pass": true,
+                  "ms": 39.81
+                },
+                {
+                  "pass": true,
+                  "ms": 65.14
+                },
+                {
+                  "pass": true,
+                  "ms": 64.96
+                },
+                {
+                  "pass": true,
+                  "ms": 66.26
+                },
+                {
+                  "pass": true,
+                  "ms": 64.61
+                }
+              ]
+            },
+            "click": {
+              "passed": 0,
+              "total": 1,
+              "p50": null,
+              "p95": null,
+              "runs": [
+                {
+                  "pass": false,
+                  "ms": null,
+                  "error": "No unique visible public content link in the observation"
+                }
+              ]
+            }
+          }
+        },
+        "singulyr.com": {
+          "tasks": {
+            "observe": {
+              "passed": 5,
+              "total": 5,
+              "p50": 32.99,
+              "p95": 42.38,
+              "runs": [
+                {
+                  "pass": true,
+                  "ms": 44.54
+                },
+                {
+                  "pass": true,
+                  "ms": 29.29
+                },
+                {
+                  "pass": true,
+                  "ms": 33.74
+                },
+                {
+                  "pass": true,
+                  "ms": 31.78
+                },
+                {
+                  "pass": true,
+                  "ms": 32.99
+                }
+              ]
+            },
+            "read": {
+              "passed": 5,
+              "total": 5,
+              "p50": 33.35,
+              "p95": 34.55,
+              "runs": [
+                {
+                  "pass": true,
+                  "ms": 33.35
+                },
+                {
+                  "pass": true,
+                  "ms": 34.05
+                },
+                {
+                  "pass": true,
+                  "ms": 31.64
+                },
+                {
+                  "pass": true,
+                  "ms": 29.86
+                },
+                {
+                  "pass": true,
+                  "ms": 34.68
+                }
+              ]
+            },
+            "scroll": {
+              "passed": 0,
+              "total": 5,
+              "p50": null,
+              "p95": null,
+              "runs": [
+                {
+                  "pass": false,
+                  "ms": 46.03,
+                  "error": "page.waitForFunction: Timeout 1500ms exceeded."
+                },
+                {
+                  "pass": false,
+                  "ms": 65.18,
+                  "error": "page.waitForFunction: Timeout 1500ms exceeded."
+                },
+                {
+                  "pass": false,
+                  "ms": 65.38,
+                  "error": "page.waitForFunction: Timeout 1500ms exceeded."
+                },
+                {
+                  "pass": false,
+                  "ms": 63.08,
+                  "error": "page.waitForFunction: Timeout 1500ms exceeded."
+                },
+                {
+                  "pass": false,
+                  "ms": 63.16,
+                  "error": "page.waitForFunction: Timeout 1500ms exceeded."
+                }
+              ]
+            },
+            "click": {
+              "passed": 0,
+              "total": 1,
+              "p50": null,
+              "p95": null,
+              "runs": [
+                {
+                  "pass": false,
+                  "ms": null,
+                  "error": "No unique visible public content link in the observation"
+                }
+              ]
+            }
+          }
+        }
+      },
+      "chromium": "153.0.8010.12"
+    },
+    "branch": {
+      "ref": "4731886",
+      "fastPath": false,
+      "sites": {
+        "rajeevg.com": {
+          "destination": "/blog",
+          "tasks": {
+            "observe": {
+              "passed": 5,
+              "total": 5,
+              "p50": 9.82,
+              "p95": 17.16,
+              "runs": [
+                {
+                  "pass": true,
+                  "ms": 18.98
+                },
+                {
+                  "pass": true,
+                  "ms": 9.73
+                },
+                {
+                  "pass": true,
+                  "ms": 8.77
+                },
+                {
+                  "pass": true,
+                  "ms": 9.88
+                },
+                {
+                  "pass": true,
+                  "ms": 9.82
+                }
+              ]
+            },
+            "read": {
+              "passed": 5,
+              "total": 5,
+              "p50": 10.57,
+              "p95": 12.37,
+              "runs": [
+                {
+                  "pass": true,
+                  "ms": 10.87
+                },
+                {
+                  "pass": true,
+                  "ms": 10.57
+                },
+                {
+                  "pass": true,
+                  "ms": 8.98
+                },
+                {
+                  "pass": true,
+                  "ms": 10.04
+                },
+                {
+                  "pass": true,
+                  "ms": 12.74
+                }
+              ]
+            },
+            "scroll": {
+              "passed": 5,
+              "total": 5,
+              "p50": 64.31,
+              "p95": 65.88,
+              "runs": [
+                {
+                  "pass": true,
+                  "ms": 60.53
+                },
+                {
+                  "pass": true,
+                  "ms": 65.5
+                },
+                {
+                  "pass": true,
+                  "ms": 61.06
+                },
+                {
+                  "pass": true,
+                  "ms": 64.31
+                },
+                {
+                  "pass": true,
+                  "ms": 65.97
+                }
+              ]
+            },
+            "click": {
+              "passed": 1,
+              "total": 1,
+              "p50": 269.28,
+              "p95": 269.28,
+              "runs": [
+                {
+                  "pass": true,
+                  "ms": 269.28
+                }
+              ]
+            }
+          }
+        },
+        "paidmediadecoded.com": {
+          "destination": "/learn/where-your-ad-money-goes",
+          "tasks": {
+            "observe": {
+              "passed": 5,
+              "total": 5,
+              "p50": 39.52,
+              "p95": 48.12,
+              "runs": [
+                {
+                  "pass": true,
+                  "ms": 49.89
+                },
+                {
+                  "pass": true,
+                  "ms": 39.52
+                },
+                {
+                  "pass": true,
+                  "ms": 36.72
+                },
+                {
+                  "pass": true,
+                  "ms": 32.72
+                },
+                {
+                  "pass": true,
+                  "ms": 41.02
+                }
+              ]
+            },
+            "read": {
+              "passed": 5,
+              "total": 5,
+              "p50": 38.38,
+              "p95": 42.46,
+              "runs": [
+                {
+                  "pass": true,
+                  "ms": 38.38
+                },
+                {
+                  "pass": true,
+                  "ms": 38.19
+                },
+                {
+                  "pass": true,
+                  "ms": 42.52
+                },
+                {
+                  "pass": true,
+                  "ms": 42.23
+                },
+                {
+                  "pass": true,
+                  "ms": 36.09
+                }
+              ]
+            },
+            "scroll": {
+              "passed": 5,
+              "total": 5,
+              "p50": 64.71,
+              "p95": 65.63,
+              "runs": [
+                {
+                  "pass": true,
+                  "ms": 40.62
+                },
+                {
+                  "pass": true,
+                  "ms": 65.07
+                },
+                {
+                  "pass": true,
+                  "ms": 64.71
+                },
+                {
+                  "pass": true,
+                  "ms": 65.77
+                },
+                {
+                  "pass": true,
+                  "ms": 64.21
+                }
+              ]
+            },
+            "click": {
+              "passed": 1,
+              "total": 1,
+              "p50": 335.1,
+              "p95": 335.1,
+              "runs": [
+                {
+                  "pass": true,
+                  "ms": 335.1
+                }
+              ]
+            }
+          }
+        },
+        "thetradehero.com": {
+          "tasks": {
+            "observe": {
+              "passed": 5,
+              "total": 5,
+              "p50": 27.51,
+              "p95": 45.4,
+              "runs": [
+                {
+                  "pass": true,
+                  "ms": 48.92
+                },
+                {
+                  "pass": true,
+                  "ms": 31.32
+                },
+                {
+                  "pass": true,
+                  "ms": 26.75
+                },
+                {
+                  "pass": true,
+                  "ms": 22.99
+                },
+                {
+                  "pass": true,
+                  "ms": 27.51
+                }
+              ]
+            },
+            "read": {
+              "passed": 5,
+              "total": 5,
+              "p50": 26.22,
+              "p95": 27.29,
+              "runs": [
+                {
+                  "pass": true,
+                  "ms": 26.57
+                },
+                {
+                  "pass": true,
+                  "ms": 23.4
+                },
+                {
+                  "pass": true,
+                  "ms": 23.05
+                },
+                {
+                  "pass": true,
+                  "ms": 26.22
+                },
+                {
+                  "pass": true,
+                  "ms": 27.47
+                }
+              ]
+            },
+            "scroll": {
+              "passed": 5,
+              "total": 5,
+              "p50": 65.52,
+              "p95": 65.96,
+              "runs": [
+                {
+                  "pass": true,
+                  "ms": 42.98
+                },
+                {
+                  "pass": true,
+                  "ms": 65.98
+                },
+                {
+                  "pass": true,
+                  "ms": 63.53
+                },
+                {
+                  "pass": true,
+                  "ms": 65.88
+                },
+                {
+                  "pass": true,
+                  "ms": 65.52
+                }
+              ]
+            },
+            "click": {
+              "passed": 0,
+              "total": 1,
+              "p50": null,
+              "p95": null,
+              "runs": [
+                {
+                  "pass": false,
+                  "ms": null,
+                  "error": "No unique visible public content link in the observation"
+                }
+              ]
+            }
+          }
+        },
+        "singulyr.com": {
+          "tasks": {
+            "observe": {
+              "passed": 5,
+              "total": 5,
+              "p50": 6.75,
+              "p95": 11.48,
+              "runs": [
+                {
+                  "pass": true,
+                  "ms": 12.51
+                },
+                {
+                  "pass": true,
+                  "ms": 7.37
+                },
+                {
+                  "pass": true,
+                  "ms": 6.75
+                },
+                {
+                  "pass": true,
+                  "ms": 5.38
+                },
+                {
+                  "pass": true,
+                  "ms": 5
+                }
+              ]
+            },
+            "read": {
+              "passed": 5,
+              "total": 5,
+              "p50": 4.73,
+              "p95": 5.64,
+              "runs": [
+                {
+                  "pass": true,
+                  "ms": 5.18
+                },
+                {
+                  "pass": true,
+                  "ms": 5.75
+                },
+                {
+                  "pass": true,
+                  "ms": 4.54
+                },
+                {
+                  "pass": true,
+                  "ms": 4.58
+                },
+                {
+                  "pass": true,
+                  "ms": 4.73
+                }
+              ]
+            },
+            "scroll": {
+              "passed": 0,
+              "total": 5,
+              "p50": null,
+              "p95": null,
+              "runs": [
+                {
+                  "pass": false,
+                  "ms": 41.46,
+                  "error": "page.waitForFunction: Timeout 1500ms exceeded."
+                },
+                {
+                  "pass": false,
+                  "ms": 64.41,
+                  "error": "page.waitForFunction: Timeout 1500ms exceeded."
+                },
+                {
+                  "pass": false,
+                  "ms": 63.59,
+                  "error": "page.waitForFunction: Timeout 1500ms exceeded."
+                },
+                {
+                  "pass": false,
+                  "ms": 61.75,
+                  "error": "page.waitForFunction: Timeout 1500ms exceeded."
+                },
+                {
+                  "pass": false,
+                  "ms": 63.64,
+                  "error": "page.waitForFunction: Timeout 1500ms exceeded."
+                }
+              ]
+            },
+            "click": {
+              "passed": 0,
+              "total": 1,
+              "p50": null,
+              "p95": null,
+              "runs": [
+                {
+                  "pass": false,
+                  "ms": null,
+                  "error": "No unique visible public content link in the observation"
+                }
+              ]
+            }
+          }
+        }
+      },
+      "chromium": "153.0.8010.12"
+    },
+    "branch-fast": {
+      "ref": "4731886",
+      "fastPath": true,
+      "sites": {
+        "rajeevg.com": {
+          "destination": "/blog",
+          "tasks": {
+            "observe": {
+              "passed": 5,
+              "total": 5,
+              "p50": 11.88,
+              "p95": 17.15,
+              "runs": [
+                {
+                  "pass": true,
+                  "ms": 18.42
+                },
+                {
+                  "pass": true,
+                  "ms": 9.21
+                },
+                {
+                  "pass": true,
+                  "ms": 10.48
+                },
+                {
+                  "pass": true,
+                  "ms": 11.88
+                },
+                {
+                  "pass": true,
+                  "ms": 12.08
+                }
+              ]
+            },
+            "read": {
+              "passed": 5,
+              "total": 5,
+              "p50": 10.12,
+              "p95": 10.99,
+              "runs": [
+                {
+                  "pass": true,
+                  "ms": 9.37
+                },
+                {
+                  "pass": true,
+                  "ms": 11.2
+                },
+                {
+                  "pass": true,
+                  "ms": 10.12
+                },
+                {
+                  "pass": true,
+                  "ms": 10.15
+                },
+                {
+                  "pass": true,
+                  "ms": 8.16
+                }
+              ]
+            },
+            "scroll": {
+              "passed": 5,
+              "total": 5,
+              "p50": 64.65,
+              "p95": 64.93,
+              "runs": [
+                {
+                  "pass": true,
+                  "ms": 41.1
+                },
+                {
+                  "pass": true,
+                  "ms": 62.49
+                },
+                {
+                  "pass": true,
+                  "ms": 64.95
+                },
+                {
+                  "pass": true,
+                  "ms": 64.87
+                },
+                {
+                  "pass": true,
+                  "ms": 64.65
+                }
+              ]
+            },
+            "click": {
+              "passed": 1,
+              "total": 1,
+              "p50": 155.49,
+              "p95": 155.49,
+              "runs": [
+                {
+                  "pass": true,
+                  "ms": 155.49
+                }
+              ]
+            }
+          }
+        },
+        "paidmediadecoded.com": {
+          "destination": "/learn/where-your-ad-money-goes",
+          "tasks": {
+            "observe": {
+              "passed": 5,
+              "total": 5,
+              "p50": 40.84,
+              "p95": 54.88,
+              "runs": [
+                {
+                  "pass": true,
+                  "ms": 57.52
+                },
+                {
+                  "pass": true,
+                  "ms": 44.31
+                },
+                {
+                  "pass": true,
+                  "ms": 38.92
+                },
+                {
+                  "pass": true,
+                  "ms": 40.84
+                },
+                {
+                  "pass": true,
+                  "ms": 31.8
+                }
+              ]
+            },
+            "read": {
+              "passed": 5,
+              "total": 5,
+              "p50": 41.13,
+              "p95": 42.2,
+              "runs": [
+                {
+                  "pass": true,
+                  "ms": 39.13
+                },
+                {
+                  "pass": true,
+                  "ms": 41.37
+                },
+                {
+                  "pass": true,
+                  "ms": 42.41
+                },
+                {
+                  "pass": true,
+                  "ms": 39.2
+                },
+                {
+                  "pass": true,
+                  "ms": 41.13
+                }
+              ]
+            },
+            "scroll": {
+              "passed": 5,
+              "total": 5,
+              "p50": 64.77,
+              "p95": 67.51,
+              "runs": [
+                {
+                  "pass": true,
+                  "ms": 49.54
+                },
+                {
+                  "pass": true,
+                  "ms": 67.74
+                },
+                {
+                  "pass": true,
+                  "ms": 64.77
+                },
+                {
+                  "pass": true,
+                  "ms": 64.28
+                },
+                {
+                  "pass": true,
+                  "ms": 66.6
+                }
+              ]
+            },
+            "click": {
+              "passed": 1,
+              "total": 1,
+              "p50": 249.45,
+              "p95": 249.45,
+              "runs": [
+                {
+                  "pass": true,
+                  "ms": 249.45
+                }
+              ]
+            }
+          }
+        },
+        "thetradehero.com": {
+          "tasks": {
+            "observe": {
+              "passed": 5,
+              "total": 5,
+              "p50": 28.7,
+              "p95": 43.01,
+              "runs": [
+                {
+                  "pass": true,
+                  "ms": 46.09
+                },
+                {
+                  "pass": true,
+                  "ms": 28.7
+                },
+                {
+                  "pass": true,
+                  "ms": 30.68
+                },
+                {
+                  "pass": true,
+                  "ms": 24.68
+                },
+                {
+                  "pass": true,
+                  "ms": 27.34
+                }
+              ]
+            },
+            "read": {
+              "passed": 5,
+              "total": 5,
+              "p50": 26.09,
+              "p95": 27.23,
+              "runs": [
+                {
+                  "pass": true,
+                  "ms": 26.17
+                },
+                {
+                  "pass": true,
+                  "ms": 26.09
+                },
+                {
+                  "pass": true,
+                  "ms": 27.5
+                },
+                {
+                  "pass": true,
+                  "ms": 25.81
+                },
+                {
+                  "pass": true,
+                  "ms": 25.84
+                }
+              ]
+            },
+            "scroll": {
+              "passed": 5,
+              "total": 5,
+              "p50": 64.95,
+              "p95": 65.42,
+              "runs": [
+                {
+                  "pass": true,
+                  "ms": 49.55
+                },
+                {
+                  "pass": true,
+                  "ms": 65.43
+                },
+                {
+                  "pass": true,
+                  "ms": 62.6
+                },
+                {
+                  "pass": true,
+                  "ms": 65.37
+                },
+                {
+                  "pass": true,
+                  "ms": 64.95
+                }
+              ]
+            },
+            "click": {
+              "passed": 0,
+              "total": 1,
+              "p50": null,
+              "p95": null,
+              "runs": [
+                {
+                  "pass": false,
+                  "ms": null,
+                  "error": "No unique visible public content link in the observation"
+                }
+              ]
+            }
+          }
+        },
+        "singulyr.com": {
+          "tasks": {
+            "observe": {
+              "passed": 5,
+              "total": 5,
+              "p50": 9.15,
+              "p95": 14.6,
+              "runs": [
+                {
+                  "pass": true,
+                  "ms": 15.75
+                },
+                {
+                  "pass": true,
+                  "ms": 9.15
+                },
+                {
+                  "pass": true,
+                  "ms": 9.98
+                },
+                {
+                  "pass": true,
+                  "ms": 7.02
+                },
+                {
+                  "pass": true,
+                  "ms": 6.05
+                }
+              ]
+            },
+            "read": {
+              "passed": 5,
+              "total": 5,
+              "p50": 4.98,
+              "p95": 5.42,
+              "runs": [
+                {
+                  "pass": true,
+                  "ms": 4.71
+                },
+                {
+                  "pass": true,
+                  "ms": 4.35
+                },
+                {
+                  "pass": true,
+                  "ms": 5.5
+                },
+                {
+                  "pass": true,
+                  "ms": 5.12
+                },
+                {
+                  "pass": true,
+                  "ms": 4.98
+                }
+              ]
+            },
+            "scroll": {
+              "passed": 0,
+              "total": 5,
+              "p50": null,
+              "p95": null,
+              "runs": [
+                {
+                  "pass": false,
+                  "ms": 49.26,
+                  "error": "page.waitForFunction: Timeout 1500ms exceeded."
+                },
+                {
+                  "pass": false,
+                  "ms": 63.71,
+                  "error": "page.waitForFunction: Timeout 1500ms exceeded."
+                },
+                {
+                  "pass": false,
+                  "ms": 61.05,
+                  "error": "page.waitForFunction: Timeout 1500ms exceeded."
+                },
+                {
+                  "pass": false,
+                  "ms": 61.66,
+                  "error": "page.waitForFunction: Timeout 1500ms exceeded."
+                },
+                {
+                  "pass": false,
+                  "ms": 63.2,
+                  "error": "page.waitForFunction: Timeout 1500ms exceeded."
+                }
+              ]
+            },
+            "click": {
+              "passed": 0,
+              "total": 1,
+              "p50": null,
+              "p95": null,
+              "runs": [
+                {
+                  "pass": false,
+                  "ms": null,
+                  "error": "No unique visible public content link in the observation"
+                }
+              ]
+            }
+          }
+        }
+      },
+      "chromium": "153.0.8010.12"
+    }
+  },
+  "network": {
+    "analyticsAborted": 10,
+    "otherAborted": 88,
+    "budgetAborted": 0,
+    "networkErrors": 7,
+    "documents": {
+      "rajeevg.com/": 3,
+      "rajeevg.com/blog": 3,
+      "paidmediadecoded.com/": 3,
+      "paidmediadecoded.com/learn/where-your-ad-money-goes": 3,
+      "thetradehero.com/": 3,
+      "singulyr.com/": 3
+    }
+  }
+}
