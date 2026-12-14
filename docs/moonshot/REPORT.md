@@ -3,6 +3,36 @@
 **Branch:** `Rajeev-SG/relay-moonshot` (reconciled onto `rajeev/main` @ `74d0e512`, upstream MIT license and attribution intact)
 **Measured:** 2026-12-14 | **Platform:** macOS arm64 | **Node:** `v24.14.0` | **Chrome:** `153.0.8010.12` (isolated Playwright Chromium) | **Pinned LLM:** `z-ai/glm-5.3-flash` via OpenRouter (`provider.sort: "latency"`, Makora published rates `$0.075/M` in, `$0.0375/M` cached, `$0.25/M` out)
 
+## Re-review: remaining blockers closed, experimental features off by default
+
+The re-review ([REVIEW.md](REVIEW.md), "Re-review") left four blocker areas open and asked for every experimental surface to be opt-in. Each fix has a regression test in `tests/moonshot-blockers.test.mjs` or `tests/moonshot-defaults.test.mjs` that fails on its parent commit.
+
+| Item | Commit | What changed |
+|---|---|---|
+| 3. Batch cancel / WS dispatch after close | `c846df9` | Batch children get server-owned job ids (a client-supplied child `taskId` is refused); cancel passes the child's session and the queue refuses another session's job; a malformed child fails alone and the batch is always finalised; HTTP and WS wait for the executor's hello and never dispatch for a request or socket that closed meanwhile |
+| 4. Unconfirmed required verification | `f03afc2` | Replay, batch replay and the planner check the result slot of each required assertion; otherwise `ok:false`, `fallbackRequired:true`, `verification_unconfirmed` |
+| 5. Unbound templates, old executors | `46a9679` | `register()` requires a valid `urlPattern`; executors advertise `expect-url`; replay refuses executors without it (`executor_upgrade_required`, nothing dispatched) and the daemon refuses `expectUrl` for them |
+| 6. Uncertain progress | `cd5a459` | A failed expression assert/wait counts as a possible write; an aborted, timed-out or throwing fused program reports `completedActions: null` (`progressUncertain`), so the planner halts with `partial_replay`; assertion errors no longer echo returned values |
+| Extension Origin pinning | `40fb83f` | With no known executor an extension Origin may only read; automation requests are re-checked against the connected executor's runtime ID after it says hello |
+| B. Safe defaults | `a815d3b`, `870deca` | Off unless asked for: fused compound execution and pipelined input (`fastPath:true` or `strategy` fast/dom), `/api/batch` and `/ws` (`BROWSER_RELAY_EXPERIMENTAL=batch,ws` on the daemon; the extension also refuses `/api/batch` from non-local transports), workflow replay and the adaptive planner (`experimental:true` or `BROWSER_RELAY_EXPERIMENTAL=workflow,adaptive`) |
+
+**Tests:** `node --test` 185 pass, 0 fail, 12 skipped; `BROWSER_RELAY_E2E=0 node --test` 201 pass, 0 fail, 10 skipped; real-extension browser suite 40/40.
+
+**Frozen protocol suite with the new defaults** (`870deca`, `actions`, no `fastPath`, N=7 warm + 1 cold, all 126 warm and 18 cold runs passed; [final-defaults-off.json](../../bench/results/final-defaults-off.json)). The section 0.2 "fixed" numbers below were not a pure default path: hidden fixture tabs took the fused compound path automatically and input was pipelined. Both are now opt-in, so the default medians rose:
+
+| Task | 0 ms: B → before → now (× vs B) | 20 ms: B → now (×) | 80 ms: B → now (×) |
+|---|---:|---:|---:|
+| `dev_invoice_form` | 327.5 → 148.5 → 164.5 ms (1.99×) | 358.9 → 206.1 (1.74×) | 496.8 → 336.0 (1.48×) |
+| `dev_todomvc_local` | 209.4 → 25.2 → 56.0 ms (3.74×) | 254.7 → 101.1 (2.52×) | 365.1 → 218.1 (1.67×) |
+| `dev_table_queue` | 222.7 → 64.3 → 84.8 ms (2.63×) | 255.7 → 130.8 (1.96×) | 385.1 → 248.2 (1.55×) |
+| `heldout_checkout` | 255.0 → 107.1 → 155.9 ms (1.64×) | 273.0 → 184.6 (1.48×) | 415.3 → 316.4 (1.31×) |
+| `heldout_shadow_iframe` | 99.4 → 98.7 → 101.9 ms (0.98×) | 148.2 → 145.0 (1.02×) | 244.9 → 276.5 (0.89×) |
+| `heldout_dashboard` | 357.7 → 174.2 → 237.0 ms (1.51×) | 401.2 → 284.0 (1.41×) | 514.9 → 400.2 (1.29×) |
+
+Default-path medians against deployed B: 1.82× at 0 ms (range 0.98–3.74×), 1.61× at 20 ms, 1.40× at 80 ms. The iframe task is at parity or slightly slower: its click waits for a paint so Chromium routes it into the fresh subframe; without that wait it dropped clicks (0/7) once the faster waits were in place. Parallel track (`invoice?delay=0`, 48 tasks, default path): c1 29.1, c4 168.0, c8 226.7, c12 206.0 tasks/s, down from 98.6 / 298.9 / 272.1 / 229.4 with automatic compound execution. The public-site holdout was not re-run for this change (no live-site runs this round); observe/read/wait code is unchanged.
+
+---
+
 ## 0. After the independent review: what a normal client sees
 
 The GPT 6.2 Sol review ([REVIEW.md](REVIEW.md)) found six blockers. They are fixed on this branch, one commit each, with a regression test that fails before its fix and passes after (`tests/moonshot-blockers.test.mjs`, plus the real-Chromium `tests/browser-blockers.test.mjs`). Four cheap should-fix items are also fixed. **Unit suite: 188 pass, 0 fail, 10 skipped (was 174/9). Real-extension browser suite: 40/40 (39 existing + 1 new).** The fixes did not cost measurable latency: the frozen protocol suite and the parallel track moved by noise only (tables below).
