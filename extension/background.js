@@ -95,8 +95,23 @@ const PUBLIC_TAB_ID_PATTERN = /^t_[A-Za-z0-9_-]{10}$/
 const PUBLIC_TAB_ID_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_'
 /** @type {Map<number, string>} */
 const publicTabIds = new Map()
+/** Reverse O(1) index: publicTabId -> chromeTabId */
+const chromeTabByPublicId = new Map()
 /** IDs already issued in this browser session are never reused. */
 const issuedPublicTabIds = new Set()
+
+function setPublicTabId(chromeTabId, publicId) {
+  const prev = publicTabIds.get(chromeTabId)
+  if (prev && prev !== publicId) chromeTabByPublicId.delete(prev)
+  publicTabIds.set(chromeTabId, publicId)
+  chromeTabByPublicId.set(publicId, chromeTabId)
+}
+
+function deletePublicTabId(chromeTabId) {
+  const prev = publicTabIds.get(chromeTabId)
+  if (prev !== undefined) chromeTabByPublicId.delete(prev)
+  return publicTabIds.delete(chromeTabId)
+}
 
 function createPublicTabId() {
   let id
@@ -114,7 +129,7 @@ function publicTabIdFor(chromeTabId) {
   let id = publicTabIds.get(chromeTabId)
   if (!id) {
     id = createPublicTabId()
-    publicTabIds.set(chromeTabId, id)
+    setPublicTabId(chromeTabId, id)
   }
   return id
 }
@@ -197,7 +212,7 @@ async function rehydrateState() {
       const chromeTabId = Number(pair[0])
       const id = pair[1]
       if (!Number.isInteger(chromeTabId) || !PUBLIC_TAB_ID_PATTERN.test(id) || publicTabIds.has(chromeTabId) || restoredIds.has(id)) continue
-      publicTabIds.set(chromeTabId, id)
+      setPublicTabId(chromeTabId, id)
       issuedPublicTabIds.add(id)
       restoredIds.add(id)
     }
@@ -219,12 +234,12 @@ async function rehydrateState() {
       } catch {
         tabs.delete(entry.tabId)
         tabBySession.delete(entry.sessionId)
-        publicTabIds.delete(entry.tabId)
+        deletePublicTabId(entry.tabId)
         setBadge(entry.tabId, 'off')
       }
     }
-    for (const chromeTabId of publicTabIds.keys()) {
-      try { await chrome.tabs.get(chromeTabId) } catch { publicTabIds.delete(chromeTabId) }
+    for (const chromeTabId of [...publicTabIds.keys()]) {
+      try { await chrome.tabs.get(chromeTabId) } catch { deletePublicTabId(chromeTabId) }
     }
   } catch {
     // Ignore rehydration errors
@@ -881,7 +896,7 @@ chrome.tabs.onRemoved.addListener((tabId) => void whenReady(() => {
   reattachPending.delete(tabId)
   idleDetaching.delete(tabId)
   clearTabActivity(tabId)
-  const hadPublicTabId = publicTabIds.delete(tabId)
+  const hadPublicTabId = deletePublicTabId(tabId)
   if (!tabs.has(tabId)) {
     if (hadPublicTabId) void persistState()
     return
@@ -901,8 +916,8 @@ chrome.tabs.onRemoved.addListener((tabId) => void whenReady(() => {
 chrome.tabs.onReplaced.addListener((addedTabId, removedTabId) => void whenReady(() => {
   clearTabActivity(removedTabId)
   const publicTabId = publicTabIds.get(removedTabId)
-  publicTabIds.delete(removedTabId)
-  if (publicTabId) publicTabIds.set(addedTabId, publicTabId)
+  deletePublicTabId(removedTabId)
+  if (publicTabId) setPublicTabId(addedTabId, publicTabId)
   const tab = tabs.get(removedTabId)
   if (!tab) {
     if (publicTabId) void persistState()
@@ -1184,12 +1199,14 @@ async function resolveRemoteTabId(tabIdParam) {
   if (tabIdParam !== undefined && tabIdParam !== null && tabIdParam !== '') {
     const publicTabId = String(tabIdParam)
     if (!PUBLIC_TAB_ID_PATTERN.test(publicTabId)) throw new Error(`No tab matches ${publicTabId}`)
-    for (const [chromeTabId, id] of publicTabIds.entries()) {
-      if (id !== publicTabId) continue
+    const chromeTabId = chromeTabByPublicId.get(publicTabId)
+    if (chromeTabId !== undefined) {
+      // Fast path: an actively attached tab tracked in `tabs` (cleaned up on onRemoved/onDetach)
+      // avoids a chrome.tabs.get IPC round-trip on every single command.
+      if (tabs.get(chromeTabId)?.state === 'connected') return chromeTabId
       try { await chrome.tabs.get(chromeTabId); return chromeTabId } catch {
-        publicTabIds.delete(chromeTabId)
+        deletePublicTabId(chromeTabId)
         await persistState()
-        break
       }
     }
     throw new Error(`No tab matches ${publicTabId}`)

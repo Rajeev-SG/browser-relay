@@ -211,7 +211,10 @@ export function updateActivityIndicator({ token, frames, leaseMs = 4000, stop = 
   return true;
 }
 
+let cachedDefaultActivityFrames = null;
+
 export async function activityIconFrames(bitmap) {
+  if (!bitmap && cachedDefaultActivityFrames) return cachedDefaultActivityFrames;
   const canvas = new OffscreenCanvas(32, 32);
   const ctx = canvas.getContext('2d');
   const frames = [];
@@ -246,6 +249,7 @@ export async function activityIconFrames(bitmap) {
     const bytes = new Uint8Array(await (await canvas.convertToBlob({ type: 'image/png' })).arrayBuffer());
     frames.push(`data:image/png;base64,${btoa(String.fromCharCode(...bytes))}`);
   }
+  if (!bitmap) cachedDefaultActivityFrames = frames;
   return frames;
 }
 

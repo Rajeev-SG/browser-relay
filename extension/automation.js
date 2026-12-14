@@ -163,6 +163,7 @@ export function createAutomation({
         shots: new Map(),
         sessions: new Map(),
         documents: new Map(),
+        autoAttached: false,
       });
     return states.get(tabId);
   }
@@ -244,7 +245,7 @@ export function createAutomation({
       );
     return r.result?.value;
   }
-  const metadataExpression = `({url:location.href,title:document.title,viewport:{width:innerWidth,height:innerHeight,scrollX,scrollY,dpr:devicePixelRatio},readyState:document.readyState,background:document.visibilityState==='hidden'})`;
+  const metadataExpression = `Promise.resolve({url:location.href,title:document.title,viewport:{width:innerWidth,height:innerHeight,scrollX,scrollY,dpr:devicePixelRatio},readyState:document.readyState,background:document.visibilityState==='hidden'})`;
   async function frameSession(tabId, frameId) {
     const st = state(tabId);
     const child = children.get(tabId)?.get(frameId);
@@ -259,22 +260,35 @@ export function createAutomation({
   }
   async function tree(tabId, includeTarget) {
     const st = state(tabId);
-    {
-      await cdp(tabId, "Target.setAutoAttach", {
-        autoAttach: true,
-        waitForDebuggerOnStart: false,
-        flatten: true,
-      });
-    }
-    const [meta, frames] = await Promise.all([
+    const setupAutoAttach = st.autoAttached
+      ? Promise.resolve()
+      : cdp(tabId, "Target.setAutoAttach", {
+          autoAttach: true,
+          waitForDebuggerOnStart: false,
+          flatten: true,
+        }).then(() => {
+          st.autoAttached = true;
+        });
+    const [meta, frames, mainAxResult] = await Promise.all([
       evaluate(tabId, metadataExpression),
       cdp(tabId, "Page.getFrameTree"),
+      cdp(tabId, "Accessibility.getFullAXTree", {}).catch(() => null),
+      setupAutoAttach,
     ]);
     const nodes = [],
       warnings = [],
       frameInfo = [];
     const redundantRefs = new Set();
     const rendererDOM = new Map();
+    const allowedLinkUrl = (raw) => {
+      if (typeof raw !== "string" || !raw) return null;
+      try {
+        const u = new URL(raw);
+        return ["http:", "https:", "mailto:", "tel:"].includes(u.protocol) ? u.href : null;
+      } catch {
+        return null;
+      }
+    };
     async function urlsFor(sessionId) {
       const key = sessionId || "main";
       if (!rendererDOM.has(key))
@@ -318,32 +332,35 @@ export function createAutomation({
         );
       return rendererDOM.get(key);
     }
-    const visit = async (entry, parent, forcedSession) => {
+    const mainFrameId = frames.frameTree.frame.id;
+    const visit = async (entry, parent, forcedSession, prefetchedAx) => {
       const frameId = entry.frame.id;
-      let result,
+      let result = prefetchedAx || null,
         sessionId = forcedSession;
-      try {
-        result = await cdp(
-          tabId,
-          "Accessibility.getFullAXTree",
-          { frameId },
-          sessionId,
-        );
-      } catch (error) {
+      if (!result) {
         try {
-          sessionId = await frameSession(tabId, frameId);
           result = await cdp(
             tabId,
             "Accessibility.getFullAXTree",
-            {},
+            { frameId },
             sessionId,
           );
-        } catch (inner) {
-          warnings.push({
-            frameId,
-            code: "frame_unavailable",
-            message: inner.message,
-          });
+        } catch (error) {
+          try {
+            sessionId = await frameSession(tabId, frameId);
+            result = await cdp(
+              tabId,
+              "Accessibility.getFullAXTree",
+              {},
+              sessionId,
+            );
+          } catch (inner) {
+            warnings.push({
+              frameId,
+              code: "frame_unavailable",
+              message: inner.message,
+            });
+          }
         }
       }
       frameInfo.push({
@@ -352,12 +369,17 @@ export function createAutomation({
         url: entry.frame.url,
         sessionId,
       });
-      const urls = (result?.nodes || []).some((n) => valueOf(n.role) === "link")
-        ? await urlsFor(sessionId)
-        : new Map();
-      const axNodes = new Map(
-        (result?.nodes || []).map((node) => [node.nodeId, node]),
+      const rawAxNodes = result?.nodes || [];
+      // Chromium AX tree already includes resolved `url` on link nodes; only fall
+      // back to heavy DOMSnapshot.captureSnapshot if a non-ignored link lacks it.
+      const needsDomUrls = rawAxNodes.some(
+        (n) =>
+          !n.ignored &&
+          valueOf(n.role) === "link" &&
+          !(n.properties || []).some((p) => p.name === "url" && valueOf(p.value)),
       );
+      const urls = needsDomUrls ? await urlsFor(sessionId) : new Map();
+      const axNodes = new Map(rawAxNodes.map((node) => [node.nodeId, node]));
       // CDP returns nodes breadth first. Flatten only after walking childIds,
       // otherwise children of omitted paragraphs move behind later siblings.
       const ordered = [], seen = new Set();
@@ -449,45 +471,64 @@ export function createAutomation({
           role === "textbox" || role === "searchbox"
             ? undefined
             : valueOf(node.value);
+        const axUrlProp =
+          role === "link"
+            ? (node.properties || []).find((p) => p.name === "url")
+            : null;
+        const resolvedUrl =
+          urls.get(backendId) ||
+          (axUrlProp ? allowedLinkUrl(valueOf(axUrlProp.value)) : null);
         nodes.push({
           ref,
           role,
           name,
           ...(val !== undefined && val !== "" ? { value: val } : {}),
-          ...(urls.has(backendId) ? { url: urls.get(backendId) } : {}),
+          ...(resolvedUrl ? { url: resolvedUrl } : {}),
           ...properties,
           frameId,
         });
       }
-      for (const child of entry.childFrames || [])
-        await visit(child, frameId, sessionId);
-    };
-    await visit(frames.frameTree);
-    for (const child of children.get(tabId)?.values() || []) {
-      if (
-        child.targetInfo.type !== "iframe" ||
-        frameInfo.some((f) => f.id === child.targetInfo.targetId)
-      )
-        continue;
-      try {
-        const childTree = await cdp(
-          tabId,
-          "Page.getFrameTree",
-          {},
-          child.sessionId,
+      if (entry.childFrames?.length) {
+        await Promise.all(
+          entry.childFrames.map((child) => visit(child, frameId, sessionId)),
         );
-        await visit(
-          childTree.frameTree,
-          childTree.frameTree.frame.parentId || frames.frameTree.frame.id,
-          child.sessionId,
-        );
-      } catch (error) {
-        warnings.push({
-          frameId: child.targetInfo.targetId,
-          code: "frame_unavailable",
-          message: error.message,
-        });
       }
+    };
+    await visit(
+      frames.frameTree,
+      undefined,
+      undefined,
+      frames.frameTree.frame.id === mainFrameId ? mainAxResult : null,
+    );
+    const extraChildren = [...(children.get(tabId)?.values() || [])].filter(
+      (child) =>
+        child.targetInfo.type === "iframe" &&
+        !frameInfo.some((f) => f.id === child.targetInfo.targetId),
+    );
+    if (extraChildren.length) {
+      await Promise.all(
+        extraChildren.map(async (child) => {
+          try {
+            const childTree = await cdp(
+              tabId,
+              "Page.getFrameTree",
+              {},
+              child.sessionId,
+            );
+            await visit(
+              childTree.frameTree,
+              childTree.frameTree.frame.parentId || frames.frameTree.frame.id,
+              child.sessionId,
+            );
+          } catch (error) {
+            warnings.push({
+              frameId: child.targetInfo.targetId,
+              code: "frame_unavailable",
+              message: error.message,
+            });
+          }
+        }),
+      );
     }
     const active = new Set(nodes.map((n) => n.ref).filter(Boolean));
     for (const [ref, node] of st.refs)
@@ -515,25 +556,44 @@ export function createAutomation({
     }
     // Each frame has its own AX root. Join it to the embedding element so a
     // main/article subtree includes its frames at their actual document position.
-    for (const frame of frameInfo) {
-      if (!frame.parentId) continue;
-      try {
-        const parent = frameInfo.find((f) => f.id === frame.parentId);
-        const owner = await cdp(tabId, "DOM.getFrameOwner", { frameId: frame.id }, parent?.sessionId);
-        const ownerRef = st.nodes.get(`${frame.parentId}:${owner.backendNodeId}`);
-        const root = nodes.find((n) => n.frameId === frame.id && n.role === "RootWebArea");
-        if (!ownerRef || !root) throw new Error("Frame has no accessible embedding element or root");
-        root.parentRef = ownerRef;
-        const ownerKey = `${frame.parentId}:${owner.backendNodeId}`;
-        const outerAncestors = [ownerKey, ...(st.ancestors.get(ownerKey) || [])];
-        for (const node of nodes) {
-          if (node.frameId !== frame.id || !node.ref) continue;
-          const key = `${frame.id}:${st.refs.get(node.ref).backendId}`;
-          st.ancestors.set(key, [...(st.ancestors.get(key) || []), ...outerAncestors]);
-        }
-      } catch (error) {
-        warnings.push({ frameId: frame.id, code: "frame_unattached", message: error.message });
-      }
+    const childFrames = frameInfo.filter((f) => f.parentId);
+    if (childFrames.length) {
+      await Promise.all(
+        childFrames.map(async (frame) => {
+          try {
+            const parent = frameInfo.find((f) => f.id === frame.parentId);
+            const owner = await cdp(
+              tabId,
+              "DOM.getFrameOwner",
+              { frameId: frame.id },
+              parent?.sessionId,
+            );
+            const ownerRef = st.nodes.get(`${frame.parentId}:${owner.backendNodeId}`);
+            const root = nodes.find(
+              (n) => n.frameId === frame.id && n.role === "RootWebArea",
+            );
+            if (!ownerRef || !root)
+              throw new Error("Frame has no accessible embedding element or root");
+            root.parentRef = ownerRef;
+            const ownerKey = `${frame.parentId}:${owner.backendNodeId}`;
+            const outerAncestors = [ownerKey, ...(st.ancestors.get(ownerKey) || [])];
+            for (const node of nodes) {
+              if (node.frameId !== frame.id || !node.ref) continue;
+              const key = `${frame.id}:${st.refs.get(node.ref).backendId}`;
+              st.ancestors.set(key, [
+                ...(st.ancestors.get(key) || []),
+                ...outerAncestors,
+              ]);
+            }
+          } catch (error) {
+            warnings.push({
+              frameId: frame.id,
+              code: "frame_unattached",
+              message: error.message,
+            });
+          }
+        }),
+      );
     }
     st.frames = frameInfo;
     return {
@@ -546,10 +606,11 @@ export function createAutomation({
   }
   async function awaitPaint(tabId, sessionId) {
     // Input acknowledgement precedes paint/compositor scrolling. Wait for a
-    // rendered frame, bounded for background tabs whose rAF can be suspended.
+    // rendered frame on visible tabs; background tabs throttle rAF so flush
+    // layout and yield a macrotask instead of stalling 100ms on a dead timer.
     await evaluate(
       tabId,
-      `new Promise(resolve=>{const timer=setTimeout(resolve,100);requestAnimationFrame(()=>requestAnimationFrame(()=>{clearTimeout(timer);resolve();}));})`,
+      `new Promise(resolve=>{if(document.visibilityState==='hidden'){void document.documentElement?.offsetHeight;setTimeout(resolve,0);return;}const timer=setTimeout(resolve,40);requestAnimationFrame(()=>requestAnimationFrame(()=>{clearTimeout(timer);resolve();}));})`,
       sessionId,
     );
   }
@@ -599,8 +660,11 @@ export function createAutomation({
         nextCursor: page.truncated ? `${match[1]}:${page.end}` : null,
       };
     }
-    await awaitPaint(tabId);
-    if (options.mode === "screenshot") return screenshot(tabId, options);
+    const mode = options.mode || "snapshot";
+    if (mode === "screenshot" || mode === "both" || options.awaitPaint === true) {
+      await awaitPaint(tabId);
+    }
+    if (mode === "screenshot") return screenshot(tabId, options);
     let root;
     if (options.target) root = await resolveNode(tabId, options.target);
     const data = await tree(tabId, root);
