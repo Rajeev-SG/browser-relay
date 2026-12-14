@@ -94,3 +94,59 @@ Two known open items matter for rollout. Switching off `fastPath` still allows s
 Both reported counts are reproducible. The environment string `0` is truthy in the parity and review suites, so those two browser suites run and add 16 passes. The standard Node 24 run skips eight gated browser tests and four platform-specific tests on macOS. An initial invocation of npm by absolute path still resolved its lifecycle `node` to Node 26 on `PATH` and returned eight runtime-related failures. The pinned Node 24 commands above produced the reported results.
 
 For parent checks, I copied the reviewed regression files into temporary archives of the named parent commits and ran `/usr/local/bin/node --test --test-name-pattern='<blocker label>' tests/moonshot-blockers.test.mjs`. The parent browser check used `BROWSER_RELAY_E2E=1 /usr/local/bin/node --test tests/browser-blockers.test.mjs` at `bdd6836^`. This review used local fixtures and stubs for model responses. The prior public-site samples were left as recorded in the original review.
+
+## Third review
+
+**Default path — not yet. Opt-in features — keep off.** Reviewed `4df5e82..346bdf5` and compared the default executor with deployed source `74d0e512`. The opt-in switches work. A default role/name locator still loses scope across nested frames and can silently choose one of two matching controls. That changes which control an existing client can act on.
+
+### Default path
+
+**Blocker — a scoped locator can select the wrong control.** On a deterministic CDP fixture, a top-level region contained a button and a nested iframe with another identically named button. The grandchild frame's owner lookup completed before its parent frame's lookup. With no opt-ins, `74d0e512` returned `ambiguous_target` without resolving an element. `346bdf5` reported a successful wait and resolved the outer button. The parallel joins let a grandchild copy the parent's ancestry before it contains the outer scope, and a later join never repairs the grandchild. The same resolver supplies click targets. Keep the lookups parallel if desired, then join scopes in parent-first order. This proof used a simulated CDP completion order and did not dispatch a click. [extension/automation.js:641](../../extension/automation.js#L641), [extension/automation.js:660](../../extension/automation.js#L660), [extension/automation.js:1090](../../extension/automation.js#L1090)
+
+The default regression tests confirm that the daemon refuses `/api/batch` and `/ws`, workflow and adaptive helpers require opt-in, compound execution stays off on hidden tabs, and keyboard events dispatch sequentially. All four tests failed on `a815d3b^` and passed on `346bdf5`. The current extension also refuses remote batch requests. Source review confirmed the sequential default mouse path and the separate child-frame paint wait after `870deca`. Existing CLI and MCP callers still send JSON. Legacy POST callers without a JSON content type now get 415. Browser-origin requests are checked against the connected executor after hello. The check still precedes the asynchronous body read, so the daemon should recheck executor identity immediately before dispatch. I reviewed that Origin change on the parent from source. [tests/moonshot-defaults.test.mjs:31](../../tests/moonshot-defaults.test.mjs#L31), [extension/automation.js:1846](../../extension/automation.js#L1846), [server/relay-server.js:1265](../../server/relay-server.js#L1265)
+
+### Opt-in fixes and remaining gaps
+
+| Area | Result at `346bdf5` and parent evidence |
+|---|---|
+| Batch and WS cancellation | Server-generated child IDs, queue ownership checks, child-level validation failures and the post-hello socket check close the reviewed cancellation paths. The current defensive regressions passed. On `c846df9^` the WS test failed at the still-connected request's positive assertion, so it proves the hello regression and does not independently isolate the closed-peer assertion on that parent. I checked parent session ownership from source. [extension/automation.js:2208](../../extension/automation.js#L2208), [extension/tasks.js:163](../../extension/tasks.js#L163), [server/relay-server.js:1424](../../server/relay-server.js#L1424) |
+| Required verification | Direct and batch replay reject a missing required assertion result even if an earlier assertion passed. That test failed on `f03afc2^` and passed at head. [server/workflow.js:140](../../server/workflow.js#L140), [server/workflow.js:265](../../server/workflow.js#L265) |
+| URL binding | Registration requires a valid pattern. The SDK and daemon require executor support before sending an `expectUrl` action. The combined test failed on `46a9679^` at the unbound-registration assertion. At head it also passed the older-executor checks. [server/workflow.js:180](../../server/workflow.js#L180), [server/workflow.js:198](../../server/workflow.js#L198), [server/relay-server.js:1361](../../server/relay-server.js#L1361) |
+| Uncertain progress | Compound aborts report unknown progress, failed expression assertions count as possible writes, and non-idempotent replay stops. The combined test failed on `cd5a459^` at the mutation count. The assertion-error value redaction test also failed on that parent. Both pass at head. The separate cold adaptive planner still continues after a partly applied batch and can repeat writes. The regression test explicitly permits that continuation and checks only that its incomplete trace is excluded from compilation. [extension/automation.js:2568](../../extension/automation.js#L2568), [server/workflow.js:128](../../server/workflow.js#L128), [server/adaptive-agent.js:253](../../server/adaptive-agent.js#L253), [tests/moonshot-blockers.test.mjs:298](../../tests/moonshot-blockers.test.mjs#L298) |
+
+Keep `fastPath` off for general use. Synthetic clicks and key events still differ from trusted input, and the page retains a permanent callback for each compound run until navigation. Keep adaptive planning off until it stops on uncertain writes and limits the page data and executable expressions sent through the planner. These opt-in concerns are independent of the default frame-scope blocker. [extension/automation.js:2355](../../extension/automation.js#L2355), [extension/automation.js:2497](../../extension/automation.js#L2497), [server/adaptive-agent.js:172](../../server/adaptive-agent.js#L172)
+
+### Default public-site holdout
+
+Each cell is **passed / attempted · p50 / p95 ms**. This run used uncached plain HTTP calls with both builds at default settings. Click rows contain one sample each and include navigation.
+
+| Site | Task | Deployed source | Candidate defaults |
+|---|---|---:|---:|
+| rajeevg.com | Observe | 5/5 · 47.95 / 87.55 | 5/5 · 13.01 / 22.90 |
+| rajeevg.com | Read | 5/5 · 34.74 / 48.68 | 5/5 · 10.34 / 12.13 |
+| rajeevg.com | Scroll | 5/5 · 62.82 / 66.65 | 5/5 · 65.27 / 66.02 |
+| rajeevg.com | Click to navigate | 1/1 · 289.78 / 289.78 | 1/1 · 140.34 / 140.34 |
+| paidmediadecoded.com | Observe | 5/5 · 86.11 / 103.99 | 5/5 · 42.15 / 53.84 |
+| paidmediadecoded.com | Read | 5/5 · 82.76 / 85.23 | 5/5 · 43.56 / 53.99 |
+| paidmediadecoded.com | Scroll | 5/5 · 64.43 / 67.00 | 5/5 · 65.13 / 65.22 |
+| paidmediadecoded.com | Click to navigate | 1/1 · 268.52 / 268.52 | 1/1 · 299.75 / 299.75 |
+| thetradehero.com | Observe | 5/5 · 51.64 / 265.48 | 5/5 · 32.03 / 44.81 |
+| thetradehero.com | Read | 5/5 · 64.94 / 92.96 | 5/5 · 27.68 / 29.86 |
+| thetradehero.com | Scroll | 5/5 · 66.66 / 85.85 | 5/5 · 63.80 / 65.68 |
+| thetradehero.com | Click to navigate | 0/1 · — | 0/1 · — |
+| singulyr.com | Observe | 5/5 · 34.19 / 57.54 | 5/5 · 6.96 / 12.88 |
+| singulyr.com | Read | 5/5 · 33.80 / 35.17 | 5/5 · 5.08 / 6.72 |
+| singulyr.com | Scroll | 0/5 · — | 0/5 · — |
+| singulyr.com | Click to navigate | 0/1 · — | 0/1 · — |
+
+Both builds passed 57/64 (89.1%). The candidate improved median observe by 1.61–4.91× and read by 1.90–6.65×. TradeHero and Singulyr had no eligible public link. Singulyr failed the vertical movement check on both builds. Each document was fetched twice across both builds. The isolated browser aborted seven analytics requests and 68 other disallowed requests, with eight fetch or interception errors and no document cap reached. No production state changes or model calls were made. [Raw default-path results](../../bench/results/heldout-real-sites-defaults.json)
+
+Node 24 ran 185 tests successfully with 12 skips and no failures. The isolated Chromium suite passed 40/40. Parent checks used temporary git archives and the current regression files filtered by test name. The public run used the existing guard and runner with just the `branch-fast` variant removed in memory.
+
+```sh
+/usr/local/bin/node --test
+/usr/local/bin/node scripts/run-browser-tests.mjs
+BENCH_BRANCH_REF=346bdf5 BROWSER_RELAY_EXPERIMENTAL= /usr/local/bin/node \
+  --input-type=module - bench/results/heldout-real-sites-defaults.json \
+  < <(sed -e 's|"./lib/|"./bench/lib/|' -e '/name: "branch-fast"/d' bench/heldout-real-sites.mjs)
+```
