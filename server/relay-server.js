@@ -401,6 +401,7 @@ function onExtensionMessage(data) {
     const info=msg.params;
     if (Number.isInteger(info?.protocolVersion) && typeof info.extensionVersion==='string' && typeof info.runtimeId==='string' && Array.isArray(info.features))
       executorInfo={protocolVersion:info.protocolVersion,extensionVersion:info.extensionVersion,...(typeof info.build==='string'?{build:info.build}:{}),runtimeId:info.runtimeId,features:info.features};
+    for (const done of [...helloWaiters]) done();
     return;
   }
   if (msg?.method === "pong") return;
@@ -555,6 +556,19 @@ async function readBody(req, maxSize = MAX_BODY_SIZE) {
   const lease = leaseContext.getStore();
   if (lease && typeof body?.sessionId === "string" && body.sessionId) lease.sessionId = body.sessionId;
   return body;
+}
+
+// Automation requests need the executor's hello (protocol, runtime id,
+// features), which arrives just after the socket opens.
+const helloWaiters = new Set();
+async function ensureExecutor(timeoutMs = 3_000) {
+  await ensureExtension();
+  if (executorInfo) return;
+  await new Promise((resolve) => {
+    const done = () => { clearTimeout(timer); helloWaiters.delete(done); resolve(); };
+    const timer = setTimeout(done, timeoutMs);
+    helloWaiters.add(done);
+  });
 }
 
 async function ensureExtension() {
@@ -1238,7 +1252,8 @@ const server = createServer(async (req, res) => {
     }
     if (isAutomationPath(path)) {
       try {
-        await ensureExtension();
+        await ensureExecutor();
+        if (req.aborted || res.destroyed) return;
         if (executorInfo?.protocolVersion !== PROTOCOL_VERSION)
           throw new ApiError(409,'protocol_mismatch','The running Chrome extension does not advertise protocol 2. Reload the matching Browser Relay extension; restarting the daemon alone is insufficient.',{details:{requiredProtocol:PROTOCOL_VERSION,executor:executorInfo}});
         const body = req.method === "POST" ? await readBody(req, path === "/api/batch" ? MAX_BATCH_BODY_SIZE : MAX_BODY_SIZE) : {};
@@ -1380,7 +1395,10 @@ clientWss.on("connection", (ws) => {
       if (!isAutomationPath(path)) {
         throw new ApiError(404, "endpoint_not_found", `WS RPC supports /api/tabs, /api/debug, and automation paths; got ${path}`);
       }
-      await ensureExtension();
+      await ensureExecutor();
+      // The client may have gone while we waited for the executor; never
+      // start work nobody can see or cancel.
+      if (ws.readyState !== WebSocket.OPEN) return;
       if (executorInfo?.protocolVersion !== PROTOCOL_VERSION)
         throw new ApiError(409, "protocol_mismatch", "The running Chrome extension does not advertise protocol 2.");
       const taskRequest = isTaskRequest(method, path);

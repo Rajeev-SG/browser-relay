@@ -212,15 +212,17 @@ export function createAutomation({
     createdAt: b.createdAt,
     finishedAt: b.finishedAt,
     completedActions: b.children.filter((c) => c.status === "succeeded").length,
-    children: b.children.map((c) => ({ ...c })),
+    children: b.children.map(({ id, taskId, status }) => ({ id, taskId, status })),
     ...(b.error ? { error: b.error } : {}),
   });
   function cancelBatch(b, reason = "task_cancelled") {
     if (b.finishedAt) return false;
     b.cancelled = reason;
+    // Only jobs this batch created: ids are server-generated and each child
+    // remembers the session it runs for, which the queue checks on cancel.
     for (const child of b.children)
       if (child.taskId && ["pending", "running"].includes(child.status)) {
-        try { queue.cancel(child.taskId, reason, b.sessionId); } catch {}
+        try { queue.cancel(child.taskId, reason, child.sessionId); } catch {}
       }
     return true;
   }
@@ -2187,25 +2189,39 @@ export function createAutomation({
         batches.delete(oldId);
       }
       const runOne = async (sub, index) => {
+        try { return await runChild(sub, index); }
+        catch (error) {
+          // A malformed child (e.g. an unparsable path) fails alone.
+          batch.children[index].status = "failed";
+          return { id: batch.children[index].id, ok: false, status: 400, code: "invalid_request", message: error.message || String(error) };
+        }
+      };
+      const runChild = async (sub, index) => {
         const child = batch.children[index];
         if (batch.cancelled) {
           child.status = "skipped";
           return { id: child.id, ok: false, status: 409, code: batch.cancelled, message: "Batch cancelled before this request ran", skipped: true };
         }
         if (!sub || typeof sub !== "object" || typeof sub.path !== "string")
-          return { id: sub?.id ?? index, ok: false, status: 400, code: "invalid_request", message: "Each batch entry requires a path" };
+          throw new Error("Each batch entry requires a path");
         const subPath = new URL(sub.path, "http://relay.local").pathname;
         if (subPath === "/api/batch" || !isAutomationPath(subPath))
-          return { id: sub.id ?? index, ok: false, status: 400, code: "invalid_request", message: `Unsupported batch path: ${subPath}` };
+          throw new Error(`Unsupported batch path: ${subPath}`);
         const subMethod = String(sub.method || "POST").toUpperCase();
         let subBody = sub.body && typeof sub.body === "object" ? sub.body : {};
         let subUrl = sub.path;
         if (isTaskRequest(subMethod, subPath)) {
-          // Every child gets a task id up front so a batch cancel can reach
-          // it whether it is queued, running or not yet submitted.
+          // Every child gets a server-generated task id up front so a batch
+          // cancel can reach it whether it is queued, running or not yet
+          // submitted, and can never reach a job the batch did not create.
           const q = new URL(sub.path, "http://relay.local");
           const given = subMethod === "GET" ? q.searchParams.get("taskId") : subBody.taskId;
-          child.taskId = given || `job_${crypto.randomUUID()}`;
+          if (given !== undefined && given !== null) {
+            child.status = "failed";
+            return { id: child.id, ok: false, status: 400, code: "invalid_request", message: "Batch children may not set taskId; the batch assigns one" };
+          }
+          child.taskId = `job_${crypto.randomUUID()}`;
+          child.sessionId = (subMethod === "GET" ? q.searchParams.get("sessionId") : subBody.sessionId) || undefined;
           if (subMethod === "GET") {
             q.searchParams.set("taskId", child.taskId);
             subUrl = q.pathname + q.search;
@@ -2235,14 +2251,20 @@ export function createAutomation({
         }
       };
       const parallel = body.parallel !== false;
-      const results = parallel
-        ? await Promise.all(requests.map((sub, i) => runOne(sub, i)))
-        : await (async () => {
-            const out = [];
-            for (let i = 0; i < requests.length; i++) out.push(await runOne(requests[i], i));
-            return out;
-          })();
-      batch.finishedAt = Date.now();
+      let results;
+      try {
+        results = parallel
+          ? await Promise.all(requests.map((sub, i) => runOne(sub, i)))
+          : await (async () => {
+              const out = [];
+              for (let i = 0; i < requests.length; i++) out.push(await runOne(requests[i], i));
+              return out;
+            })();
+      } finally {
+        // Always finalise, so a running entry never pins the pruning queue.
+        batch.finishedAt = Date.now();
+        if (!results) batch.status = "failed";
+      }
       batch.status = batch.cancelled ? "cancelled" : results.every((r) => r.ok) ? "completed" : "failed";
       if (batch.cancelled)
         batch.error = { code: batch.cancelled, message: "Batch cancelled; completed requests were not undone", status: 409 };

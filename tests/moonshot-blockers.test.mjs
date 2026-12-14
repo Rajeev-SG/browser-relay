@@ -409,3 +409,78 @@ test('Should-fix: SDK batch puts the session on GET children in the query', asyn
   assert.equal(new URL(sent.requests[0].path, 'http://x').searchParams.get('sessionId'), 'lease-1');
   assert.equal(sent.requests[1].body.sessionId, 'lease-1');
 });
+
+test('Re-review 3: batch cancel reaches only server-owned child jobs and never another session', async () => {
+  const { createAutomation } = await import('../extension/automation.js');
+  const executor = createAutomation({
+    // Tab C never resolves, so a child aimed at it stays "running".
+    resolveTab: async (id) => (id === 't_CCCCCCCCCC' ? new Promise(() => {}) : 1),
+    send: async (_tab, method, params) => {
+      if (method === 'Runtime.evaluate' && params.expression === 'hang') return new Promise(() => {});
+      return { result: { value: 1 } };
+    },
+  });
+  const victim = `job_${crypto.randomUUID()}`;
+  const victimRun = executor.request('POST', '/api/evaluate', { tabId: 't_AAAAAAAAAA', sessionId: 'A', taskId: victim, expression: 'hang' }).catch(() => {});
+  await new Promise((r) => setTimeout(r, 20));
+  const batchId = `job_${crypto.randomUUID()}`;
+  const pending = executor.request('POST', '/api/batch', {
+    taskId: batchId, sessionId: 'B', parallel: true,
+    requests: [
+      { id: 'steal', method: 'POST', path: '/api/evaluate', body: { tabId: 't_CCCCCCCCCC', sessionId: 'B', taskId: victim, expression: '1' } },
+      { id: 'hang', method: 'POST', path: '/api/evaluate', body: { tabId: 't_CCCCCCCCCC', sessionId: 'B', expression: '1' } },
+    ],
+  });
+  await new Promise((r) => setTimeout(r, 20));
+  await executor.request('POST', `/api/tasks/${batchId}/cancel`, { sessionId: 'B' });
+  const victimTask = await executor.request('GET', `/api/tasks/${victim}?sessionId=A`);
+  assert.equal(victimTask.task.status, 'running', "B's batch cancel must not abort A's job");
+  // Direct cancel of another session's job by id is refused by the queue too.
+  const { createTaskQueue } = await import('../extension/tasks.js');
+  const q = createTaskQueue();
+  const { id } = q.start(1, () => new Promise(() => {}), 5000, undefined, 'A');
+  assert.throws(() => q.cancel(id, 'task_cancelled', 'B'), /another session/);
+  q.cancel(id, 'task_cancelled', 'A');
+  await executor.request('POST', `/api/tasks/${victim}/cancel`, { sessionId: 'A' });
+  await victimRun;
+  void pending;
+});
+
+test('Re-review 3: a batch with a malformed child is still finalised', async () => {
+  const { createAutomation } = await import('../extension/automation.js');
+  const executor = createAutomation({ resolveTab: async () => 1, send: async () => ({ result: { value: 1 } }) });
+  const batchId = `job_${crypto.randomUUID()}`;
+  const res = await executor.request('POST', '/api/batch', {
+    taskId: batchId, sessionId: 's1',
+    requests: [{ id: 'bad', method: 'POST', path: 'http://[bad' }, { id: 'ok', method: 'POST', path: '/api/evaluate', body: { tabId: 't_AAAAAAAAAA', sessionId: 's1', expression: '1' } }],
+  });
+  assert.equal(res.results[0].code, 'invalid_request');
+  assert.equal(res.results[1].ok, true);
+  const status = await executor.request('GET', `/api/tasks/${batchId}?sessionId=s1`);
+  assert.ok(status.task.finishedAt, 'outer batch finalised');
+});
+
+test('Re-review 3: WS does not dispatch for a socket that closed while waiting for the executor', async (t) => {
+  const { startRelay, connectExecutor } = await import('./helpers/relay-harness.mjs');
+  const { WebSocket } = await import('ws');
+  const { once } = await import('node:events');
+  const relay = await startRelay(t, { BROWSER_RELAY_EXPERIMENTAL: 'ws' });
+  const body = { tabId: 't_AAAAAAAAAA', sessionId: 's1', actions: [{ type: 'key', key: 'Enter' }] };
+  const stay = new WebSocket(`ws://127.0.0.1:${relay.port}/ws`);
+  const leave = new WebSocket(`ws://127.0.0.1:${relay.port}/ws`);
+  await Promise.all([once(stay, 'open'), once(leave, 'open')]);
+  t.after(() => stay.terminate());
+  const reply = new Promise((resolve) => stay.once('message', (raw) => resolve(JSON.parse(raw.toString()))));
+  stay.send(JSON.stringify({ id: 'stay', method: 'POST', path: '/api/actions', body }));
+  leave.send(JSON.stringify({ id: 'leave', method: 'POST', path: '/api/actions', body: { ...body, sessionId: 's2' } }));
+  await new Promise((r) => setTimeout(r, 100));
+  leave.close();
+  await once(leave, 'close');
+  // The executor connects only after one client has gone.
+  const ext = await connectExecutor(t, relay.port);
+  const answered = await reply;
+  assert.equal(answered.ok, true, 'a waiting request runs once the executor has said hello');
+  await new Promise((r) => setTimeout(r, 200));
+  const sessions = ext.calls.filter((c) => c.path === '/api/actions').map((c) => c.body.sessionId);
+  assert.deepEqual(sessions, ['s1'], 'nothing dispatched for the closed socket');
+});

@@ -157,6 +157,9 @@ export function createTaskQueue({ limit = 100 } = {}) {
     }
     get(id);
     const job = jobs.get(id);
+    // A caller acting for a session may only cancel that session's jobs.
+    if (sessionId !== undefined && job.sessionId && job.sessionId !== sessionId)
+      throw new TaskError("task_owned", "Task belongs to another session", 409);
     if (!job.finishedAt) {
       job.cancelReason = reason;
       job.controller.abort();
