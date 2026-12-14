@@ -38,7 +38,7 @@ test("workflow engine replays with verification and signals fallback on assertio
       if (failNext) {
         return { ok: false, code: "assertion_failed", message: "Expected status mismatch", task: { completedActions: 3 } };
       }
-      return { ok: true, task: { status: "completed", completedActions: body.actions.length } };
+      return { ok: true, task: { status: "completed", completedActions: body.actions.length, results: body.actions.map((a) => (a.type === "assert" ? { type: "assert", asserted: true } : { type: a.type })) } };
     },
   });
 
@@ -75,7 +75,7 @@ test("replayBatch fans out waves across isolated workers via /api/batch", async 
       batches.push(body);
       return {
         ok: true,
-        results: body.requests.map((r) => ({ id: r.id, ok: true, result: { ok: true } })),
+        results: body.requests.map((r) => ({ id: r.id, ok: true, result: { ok: true, task: { status: "completed", results: [] } } })),
       };
     },
   });

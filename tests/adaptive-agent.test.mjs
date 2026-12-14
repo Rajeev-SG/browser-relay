@@ -14,7 +14,7 @@ test("adaptive router uses Tier 1 batched LLM on cold run, compiles workflow, hi
       if (brokenSelector && body.actions.some((a) => a.target?.selector === "#old-go")) {
         return { ok: false, code: "invalid_target", message: "Expected one element; found 0", task: { completedActions: 1 } };
       }
-      return { ok: true, task: { status: "completed", completedActions: body.actions.length } };
+      return { ok: true, task: { status: "completed", completedActions: body.actions.length, results: body.actions.map((a) => (a.type === "assert" ? { type: "assert", asserted: true } : { type: a.type })) } };
     }
     return { ok: true };
   };

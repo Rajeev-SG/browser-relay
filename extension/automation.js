@@ -1423,10 +1423,12 @@ export function createAutomation({
     }
     if (type === "assert") {
       if (typeof action.expression === "string") {
+        // A verification must produce the boolean true (promises are
+        // awaited); truthy objects, strings or numbers do not confirm anything.
         const val = await evaluate(tabId, action.expression);
-        if (!val)
-          fail("assertion_failed", action.message || "Assertion expression returned falsy", 409);
-        return { asserted: true, value: val };
+        if (val !== true)
+          fail("assertion_failed", action.message || `Assertion expression must return true; got ${typeof val === "object" ? JSON.stringify(val) : String(val)}`, 409);
+        return { asserted: true, value: true };
       }
       const css = mainFrameCssSelector(action.target);
       if (!css) fail("invalid_target", "assert requires a CSS selector target or expression");
@@ -2452,9 +2454,11 @@ export function createAutomation({
                 results.push({ type: 'wait', elapsedMs: Math.round(performance.now() - t0), matched: true, strategy: 'dom-fused' });
               } else if (a.type === 'assert') {
                 if (typeof a.expression === 'string') {
-                  const ok = (0, eval)(a.expression);
-                  if (!ok) throw { code: 'assertion_failed', message: a.message || 'Assertion expression returned falsy' };
-                  results.push({ type: 'assert', elapsedMs: Math.round(performance.now() - t0), asserted: true, value: ok });
+                  let ok = (0, eval)(a.expression);
+                  if (ok && typeof ok.then === 'function') ok = await ok;
+                  live();
+                  if (ok !== true) throw { code: 'assertion_failed', message: a.message || ('Assertion expression must return true; got ' + (typeof ok === 'object' ? JSON.stringify(ok) : String(ok))) };
+                  results.push({ type: 'assert', elapsedMs: Math.round(performance.now() - t0), asserted: true, value: true });
                 } else {
                   const found = findAll(a.selector);
                   if (a.count !== undefined && found.length !== Number(a.count))

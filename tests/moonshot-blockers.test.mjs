@@ -181,3 +181,48 @@ test('Blocker 3: WS SDK cancels server-side work on abort and timeout; pre-abort
   const { waitFor } = await import('./helpers/relay-harness.mjs');
   await waitFor(() => ext.calls.some((c) => c.path === `/api/tasks/${failed.payload.taskId}/cancel`));
 });
+
+test('Blocker 4: assertions need a boolean true; pending promises and truthy values do not verify', async () => {
+  const { createAutomation } = await import('../extension/automation.js');
+  const executor = createAutomation({
+    resolveTab: async () => 1,
+    send: async (_tab, method, params) => {
+      if (method !== 'Runtime.evaluate') return {};
+      // Run the fused page program for real (it needs no DOM for expression asserts).
+      if (params.expression.includes('const specs')) return { result: { value: await (0, eval)(params.expression) } };
+      if (params.expression === '"yes"') return { result: { value: 'yes' } };
+      return { result: { value: true } };
+    },
+  });
+  const run = (actions) => executor.request('POST', '/api/actions', { tabId: 't_AAAAAAAAAA', sessionId: 's1', fastPath: true, observe: 'none', actions });
+  const pendingFalse = await run([{ type: 'assert', expression: 'Promise.resolve(false)' }, { type: 'assert', expression: 'true' }]);
+  assert.equal(pendingFalse.ok, false, 'a promise of false must not pass');
+  assert.equal(pendingFalse.code, 'assertion_failed');
+  const truthy = await run([{ type: 'assert', expression: '({})' }, { type: 'assert', expression: 'true' }]);
+  assert.equal(truthy.ok, false, 'a truthy object is not a confirmed outcome');
+  const ok = await run([{ type: 'assert', expression: 'Promise.resolve(true)' }, { type: 'assert', expression: '1 === 1' }]);
+  assert.equal(ok.ok, true);
+  const single = await run([{ type: 'assert', expression: '"yes"' }]);
+  assert.equal(single.ok, false, 'non-compound path also needs boolean true');
+});
+
+test('Blocker 4: replay and planner report success only for completed, verified tasks', async () => {
+  const { createWorkflowEngine } = await import('../server/workflow.js');
+  const { runAdaptiveTask } = await import('../server/adaptive-agent.js');
+  // A response that never says ok:false but confirms nothing.
+  const engine = createWorkflowEngine({ request: async () => ({}) });
+  engine.compileAndRegister({ id: 'wf', actions: [{ type: 'click', target: { selector: '#go' } }], verifyActions: [{ type: 'assert', target: { selector: '#out' } }] });
+  const replay = await engine.replay('wf', { tabId: 't_AAAAAAAAAA' });
+  assert.equal(replay.ok, false);
+
+  const completedNoAsserts = createWorkflowEngine({ request: async () => ({ ok: true, task: { status: 'completed', results: [{ type: 'click' }] } }) });
+  completedNoAsserts.compileAndRegister({ id: 'wf', actions: [{ type: 'click', target: { selector: '#go' } }], verifyActions: [{ type: 'assert', target: { selector: '#out' } }] });
+  const unverified = await completedNoAsserts.replay('wf', { tabId: 't_AAAAAAAAAA' });
+  assert.equal(unverified.verified, false);
+
+  // An empty done turn must not count as a verified completion.
+  const request = async (_m, path) => (path === '/api/observe' ? { ok: true, snapshot: '' } : { ok: true, value: {} });
+  const callLlm = async () => ({ content: JSON.stringify({ actions: [], done: true }), latencyMs: 1, tokens: { input: 1, output: 1 }, costUsd: 0 });
+  const planned = await runAdaptiveTask({ request, callLlm, tabId: 't_AAAAAAAAAA', instruction: 'x', maxTurns: 2 });
+  assert.equal(planned.ok, false);
+});

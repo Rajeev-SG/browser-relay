@@ -101,6 +101,19 @@ export function instantiateWorkflow(template, params = {}) {
 }
 
 /**
+ * A replay counts as verified only when the browser reports a completed task
+ * and every verify assertion came back `asserted: true`. Anything else
+ * (missing task, unknown status, fewer confirmed assertions) is unverified.
+ */
+export function confirmOutcome(res, verifyCount) {
+  if (!res || res.ok !== true) return { completed: false, verified: false };
+  const task = res.task;
+  if (!task || task.status !== "completed") return { completed: false, verified: false };
+  const asserted = (task.results || []).filter((r) => r?.type === "assert" && r.asserted === true).length;
+  return { completed: true, verified: verifyCount > 0 && asserted >= verifyCount };
+}
+
+/**
  * Workflow registry and deterministic verified replay engine.
  */
 export function createWorkflowEngine({ request, sessionId = "workflow-engine" } = {}) {
@@ -165,21 +178,22 @@ export function createWorkflowEngine({ request, sessionId = "workflow-engine" } 
       });
       const elapsedMs = performance.now() - t0;
       st.totalMs += elapsedMs;
-      if (res?.ok === false) {
+      const outcome = confirmOutcome(res, materialized.verifyActions.length);
+      if (!outcome.completed) {
         st.fallbacks++;
         return {
           ok: false,
           fallbackRequired: true,
-          code: res.code || "workflow_failed",
-          message: res.message || "Workflow replay failed",
+          code: res?.code || "workflow_unconfirmed",
+          message: res?.message || "Replay did not report a completed task",
           elapsedMs,
-          completedActions: res.task?.completedActions || 0,
+          completedActions: res?.task?.completedActions || 0,
         };
       }
       st.successes++;
       return {
         ok: true,
-        verified: materialized.verifyActions.length > 0,
+        verified: outcome.verified,
         workflowId: id,
         version: template.version,
         elapsedMs,
@@ -256,15 +270,17 @@ export function createWorkflowEngine({ request, sessionId = "workflow-engine" } 
         const sub = batchRes.results?.[idx];
         st.hits++;
         st.totalMs += waveMs / slice.length;
-        const ok = sub?.ok === true && sub?.result?.ok !== false;
+        const outcome = sub?.ok === true ? confirmOutcome(sub.result, template.verifyActions?.length || 0) : { completed: false, verified: false };
+        const ok = outcome.completed;
         if (ok) st.successes++;
         else st.fallbacks++;
         results[offset + idx] = {
           index: offset + idx,
           tabId: workers[idx].tabId,
           ok,
+          verified: outcome.verified,
           fallbackRequired: !ok,
-          code: ok ? undefined : sub?.code || sub?.result?.code || "workflow_failed",
+          code: ok ? undefined : sub?.code || sub?.result?.code || "workflow_unconfirmed",
           message: ok ? undefined : sub?.message || sub?.result?.message,
           waveMs,
         };
@@ -273,6 +289,7 @@ export function createWorkflowEngine({ request, sessionId = "workflow-engine" } 
 
     return {
       ok: results.every((r) => r.ok),
+      verified: results.every((r) => r.verified),
       workflowId: id,
       total: items.length,
       succeeded: results.filter((r) => r.ok).length,

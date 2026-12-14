@@ -4,6 +4,8 @@
 //           which automatically compiles successful traces into Tier 0 workflows.
 // - Self-healing: Any Tier 0 selector/assertion failure escalates cleanly to Tier 1 and recompiles.
 
+import { confirmOutcome } from "./workflow.js";
+
 const COMPACT_CONTROLS_JS = `(() => {
   const controls = [];
   const walk = (root, prefix = '') => {
@@ -50,6 +52,7 @@ const BATCH_SYSTEM_PROMPT = [
   "2. Include a `wait` action after any button that triggers an async update (e.g., wait for [data-ready], [data-applied], [data-confirmed], or visible receipt).",
   "3. If a click reveals new controls not yet visible, emit actions up to that click with done:false; otherwise emit the full batch with done:true and 1-2 verifyActions (assert) checking the final visible state.",
   "4. Set done:true ONLY when the actions in this turn will complete the entire task (or the task is already complete).",
+  "5. done:true MUST include at least one verifyActions assert that checks the final state; without it the task is not complete.",
 ].join("\n");
 
 function normalizeAction(act) {
@@ -105,7 +108,7 @@ export async function runAdaptiveTask({
       fastPath,
       observe: "none",
     });
-    if (replay.ok) {
+    if (replay.ok && replay.verified) {
       return {
         ok: true,
         tier: "workflow_replay",
@@ -120,7 +123,7 @@ export async function runAdaptiveTask({
         costUsd: 0,
       };
     }
-    fallbackReason = `${replay.code}: ${replay.message}`;
+    fallbackReason = replay.ok ? "workflow_unverified: replay completed without confirmed assertions" : `${replay.code}: ${replay.message}`;
   }
 
   // --- Tier 1: Compact-Observation Batched Multi-Action LLM Planner ---
@@ -189,12 +192,12 @@ export async function runAdaptiveTask({
       ? parsed.verifyActions.map(normalizeAction).filter((a) => a && a.type === "assert")
       : [];
 
-    if (!planned.length) {
-      if (parsed.done) {
-        finished = true;
-        break;
-      }
-      messages.push({ role: "user", content: "No actions returned. Provide actions[] or done:true." });
+    if (parsed.done && !plannedVerify.length) {
+      messages.push({ role: "user", content: "done:true needs verifyActions (assert) that confirm the final state. Resend with verifyActions." });
+      continue;
+    }
+    if (!planned.length && !parsed.done) {
+      messages.push({ role: "user", content: "No actions returned. Provide actions[] or done:true with verifyActions." });
       continue;
     }
 
@@ -211,12 +214,13 @@ export async function runAdaptiveTask({
       });
       browserTimeMs += performance.now() - tb0;
 
-      if (actRes?.ok === false) {
-        lastError = `${actRes.code}: ${actRes.message}`;
+      const outcome = confirmOutcome(actRes, parsed.done ? plannedVerify.length : 0);
+      if (!outcome.completed || (parsed.done && !outcome.verified)) {
+        lastError = `${actRes?.code || "unconfirmed"}: ${actRes?.message || "batch did not report a completed, verified task"}`;
         const domNow = await request("POST", "/api/evaluate", { tabId, sessionId, expression: COMPACT_CONTROLS_JS }).catch(() => ({ value: null }));
         messages.push({
           role: "user",
-          content: `Batch failed at step ${actRes.task?.completedActions || 0} (${actRes.code}: ${actRes.message}). Current controls:\n${JSON.stringify(domNow.value)}`,
+          content: `Batch failed at step ${actRes?.task?.completedActions || 0} (${lastError}). Current controls:\n${JSON.stringify(domNow.value)}`,
         });
         continue;
       }
@@ -265,6 +269,7 @@ export async function runAdaptiveTask({
 
   return {
     ok: finished,
+    verified: finished,
     tier: fallbackReason ? "llm_self_healed" : "llm_batched",
     fallbackReason,
     compiledWorkflowVersion: compiledWorkflow?.version || null,
