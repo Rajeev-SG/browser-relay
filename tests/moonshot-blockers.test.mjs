@@ -210,12 +210,12 @@ test('Blocker 4: replay and planner report success only for completed, verified 
   const { createWorkflowEngine } = await import('../server/workflow.js');
   const { runAdaptiveTask } = await import('../server/adaptive-agent.js');
   // A response that never says ok:false but confirms nothing.
-  const engine = createWorkflowEngine({ request: async () => ({}) });
+  const engine = createWorkflowEngine({ experimental: true, request: async () => ({}) });
   engine.compileAndRegister({ id: 'wf', urlPattern: 'https://app.test/*', actions: [{ type: 'click', target: { selector: '#go' } }], verifyActions: [{ type: 'assert', target: { selector: '#out' } }] });
   const replay = await engine.replay('wf', { tabId: 't_AAAAAAAAAA' });
   assert.equal(replay.ok, false);
 
-  const completedNoAsserts = createWorkflowEngine({ request: async () => ({ ok: true, task: { status: 'completed', results: [{ type: 'click' }] } }) });
+  const completedNoAsserts = createWorkflowEngine({ experimental: true, request: async () => ({ ok: true, task: { status: 'completed', results: [{ type: 'click' }] } }) });
   completedNoAsserts.compileAndRegister({ id: 'wf', urlPattern: 'https://app.test/*', actions: [{ type: 'click', target: { selector: '#go' } }], verifyActions: [{ type: 'assert', target: { selector: '#out' } }] });
   const unverified = await completedNoAsserts.replay('wf', { tabId: 't_AAAAAAAAAA' });
   assert.equal(unverified.verified, false);
@@ -223,7 +223,7 @@ test('Blocker 4: replay and planner report success only for completed, verified 
   // An empty done turn must not count as a verified completion.
   const request = async (_m, path) => (path === '/api/observe' ? { ok: true, snapshot: '' } : { ok: true, value: {} });
   const callLlm = async () => ({ content: JSON.stringify({ actions: [], done: true }), latencyMs: 1, tokens: { input: 1, output: 1 }, costUsd: 0 });
-  const planned = await runAdaptiveTask({ request, callLlm, tabId: 't_AAAAAAAAAA', instruction: 'x', maxTurns: 2 });
+  const planned = await runAdaptiveTask({ experimental: true, request, callLlm, tabId: 't_AAAAAAAAAA', instruction: 'x', maxTurns: 2 });
   assert.equal(planned.ok, false);
 });
 
@@ -241,7 +241,7 @@ test('Blocker 5: workflow urlPattern is checked in the browser before any step, 
       return {};
     },
   });
-  const engine = createWorkflowEngine({ request: (m, p, b) => executor.request(m, p, b) });
+  const engine = createWorkflowEngine({ experimental: true, request: (m, p, b) => executor.request(m, p, b) });
   assert.throws(() => engine.compileAndRegister({ id: 'loose', actions: [{ type: 'click', target: { selector: '#go' } }] }), /urlPattern is required/);
   assert.throws(() => engine.compileAndRegister({ id: 'bad', urlPattern: 'https://app.test*', actions: [{ type: 'click', target: { selector: '#go' } }] }), /origin/);
   engine.compileAndRegister({
@@ -290,9 +290,9 @@ test('Blocker 6: no fallback after a partly applied replay; compile only complet
     return { content: JSON.stringify({ actions: [{ type: 'click', selector: '#add' }, { type: 'click', selector: '#save' }], verifyActions: [{ type: 'assert', selector: '#ok' }], done: true }), latencyMs: 1, tokens: { input: 1, output: 1 }, costUsd: 0 };
   };
 
-  const engine = createWorkflowEngine({ request });
+  const engine = createWorkflowEngine({ experimental: true, request });
   engine.compileAndRegister({ id: 'pay', urlPattern: 'https://app.test/form*', actions: [{ type: 'fill', target: { selector: '#amt' }, text: '5' }], verifyActions: [{ type: 'assert', target: { selector: '#receipt' } }] });
-  const stopped = await runAdaptiveTask({ request, workflowEngine: engine, callLlm, tabId: 't_AAAAAAAAAA', workflowId: 'pay', instruction: 'pay' });
+  const stopped = await runAdaptiveTask({ experimental: true, request, workflowEngine: engine, callLlm, tabId: 't_AAAAAAAAAA', workflowId: 'pay', instruction: 'pay' });
   assert.equal(stopped.ok, false);
   assert.equal(stopped.code, 'partial_replay');
   assert.equal(llmCalls, 0, 'no planner run on a page the replay already changed');
@@ -300,8 +300,8 @@ test('Blocker 6: no fallback after a partly applied replay; compile only complet
   // Planner: the first batch applied a click then failed; the retry succeeded.
   mode = 'plannerPartial';
   actionCalls.length = 0;
-  const engine2 = createWorkflowEngine({ request });
-  const healed = await runAdaptiveTask({ request, workflowEngine: engine2, callLlm, tabId: 't_AAAAAAAAAA', workflowId: 'cart', instruction: 'add' });
+  const engine2 = createWorkflowEngine({ experimental: true, request });
+  const healed = await runAdaptiveTask({ experimental: true, request, workflowEngine: engine2, callLlm, tabId: 't_AAAAAAAAAA', workflowId: 'cart', instruction: 'add' });
   assert.equal(healed.ok, true);
   assert.equal(healed.traceComplete, false);
   assert.equal(healed.compiledWorkflowVersion, null, 'incomplete trace is not compiled');
@@ -491,9 +491,9 @@ test('Re-review 4: replay and batch replay fail when a required assertion slot i
   const tpl = { id: 'wf', urlPattern: 'https://app.test/*', actions: [{ type: 'assert', target: { selector: '#pre' } }, { type: 'click', target: { selector: '#go' } }], verifyActions: [{ type: 'assert', target: { selector: '#done' } }] };
   // Completed task: an earlier assert passed, but the required verify slot is a wait.
   const task = { status: 'completed', completedActions: 3, results: [{ type: 'assert', asserted: true }, { type: 'click' }, { type: 'wait', matched: true }] };
-  const engine = createWorkflowEngine({ request: async (_m, path, body) => (path === '/api/capabilities' ? { ok: true, features: ['expect-url'] } : path === '/api/batch'
+  const engine = createWorkflowEngine({ experimental: true, request: async (_m, path, body) => (path === '/api/capabilities' ? { ok: true, features: ['expect-url'] } : path === '/api/batch'
     ? { ok: true, results: body.requests.map(() => ({ ok: true, result: { ok: true, task } })) }
-    : { ok: true, task }), experimental: true });
+    : { ok: true, task }) });
   engine.compileAndRegister(tpl);
   const replay = await engine.replay('wf', { tabId: 't_AAAAAAAAAA' });
   assert.equal(replay.ok, false);

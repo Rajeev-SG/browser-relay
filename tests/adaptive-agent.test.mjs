@@ -39,10 +39,10 @@ test("adaptive router uses Tier 1 batched LLM on cold run, compiles workflow, hi
     };
   };
 
-  const engine = createWorkflowEngine({ request });
+  const engine = createWorkflowEngine({ experimental: true, request });
 
   // 1. Cold run -> Tier 1 LLM, compiles v1
-  const r1 = await runAdaptiveTask({
+  const r1 = await runAdaptiveTask({ experimental: true,
     request,
     workflowEngine: engine,
     callLlm,
@@ -57,7 +57,7 @@ test("adaptive router uses Tier 1 batched LLM on cold run, compiles workflow, hi
   assert.equal(r1.compiledWorkflowVersion, 1);
 
   // 2. Warm run with new params -> Tier 0 (0 LLM calls, $0)
-  const r2 = await runAdaptiveTask({
+  const r2 = await runAdaptiveTask({ experimental: true,
     request,
     workflowEngine: engine,
     callLlm,
@@ -74,7 +74,7 @@ test("adaptive router uses Tier 1 batched LLM on cold run, compiles workflow, hi
 
   // 3. Simulate DOM drift (#old-go removed) -> Tier 0 fails cleanly, escalates to Tier 1, self-heals to v2
   brokenSelector = true;
-  const r3 = await runAdaptiveTask({
+  const r3 = await runAdaptiveTask({ experimental: true,
     request,
     workflowEngine: engine,
     callLlm,
@@ -89,7 +89,7 @@ test("adaptive router uses Tier 1 batched LLM on cold run, compiles workflow, hi
   assert.equal(r3.compiledWorkflowVersion, 2);
 
   // 4. Subsequent run hits healed v2 at 0 LLM calls!
-  const r4 = await runAdaptiveTask({
+  const r4 = await runAdaptiveTask({ experimental: true,
     request,
     workflowEngine: engine,
     callLlm,

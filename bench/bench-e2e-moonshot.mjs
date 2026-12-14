@@ -14,6 +14,9 @@ import { callOpenRouter, PINNED_MODEL, PRICE_PER_MTOK } from "./lib/llm.mjs";
 import { createWorkflowEngine } from "../server/workflow.js";
 import { runAdaptiveTask } from "../server/adaptive-agent.js";
 
+// These are off by default; this benchmark measures the opt-in features, so
+// the daemon it spawns (which inherits process.env) must enable them.
+process.env.BROWSER_RELAY_EXPERIMENTAL ??= "all";
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const RESULTS_DIR = resolve(__dirname, "results");
 
@@ -58,7 +61,7 @@ async function main() {
       for (let rep = 0; rep < 3; rep++) {
         await task.reset(env.page, url);
         const sid = `cold-batch-${task.id}-${rep}`;
-        const res = await runAdaptiveTask({
+        const res = await runAdaptiveTask({ experimental: true,
           request: wsReq,
           workflowEngine: null,
           callLlm: callOpenRouter,
@@ -110,7 +113,7 @@ async function main() {
     // -----------------------------------------------------------------------
     // 2. Compile-Once (Real LLM) -> Verified Parameterized Replay (N=20 each)
     // -----------------------------------------------------------------------
-    const engine = createWorkflowEngine({ request: wsReq });
+    const engine = createWorkflowEngine({ experimental: true, request: wsReq });
     const replayParamSets = {
       dev_todomvc_local: (i) => ({ first: `Call vendor #${i}`, second: `Ship report #${i}` }),
       dev_invoice_form: (i) => ({
@@ -130,7 +133,7 @@ async function main() {
       const url = `${fixtures.baseUrl}${task.urlPath}`;
       await task.reset(env.page, url);
       const compileSid = `compile-${task.id}`;
-      const compileRun = await runAdaptiveTask({
+      const compileRun = await runAdaptiveTask({ experimental: true,
         request: wsReq,
         workflowEngine: engine,
         callLlm: callOpenRouter,
@@ -153,7 +156,7 @@ async function main() {
           const p = replayParamSets[task.id](i);
           await task.reset(env.page, url);
           const rsid = `replay-${task.id}-${i}`;
-          const r = await runAdaptiveTask({
+          const r = await runAdaptiveTask({ experimental: true,
             request: wsReq,
             workflowEngine: engine,
             callLlm: callOpenRouter,
@@ -222,7 +225,7 @@ async function main() {
       await invoiceTask.reset(env.page, invUrl);
 
       const healSid = "drift-heal";
-      const healRes = await runAdaptiveTask({
+      const healRes = await runAdaptiveTask({ experimental: true,
         request: wsReq,
         workflowEngine: engine,
         callLlm: callOpenRouter,
@@ -241,7 +244,7 @@ async function main() {
       const nextParams = { query: "HEALED-99", owner: "carol", active: true };
       await invoiceTask.reset(env.page, invUrl);
       const afterSid = "drift-after";
-      const afterRes = await runAdaptiveTask({
+      const afterRes = await runAdaptiveTask({ experimental: true,
         request: wsReq,
         workflowEngine: engine,
         callLlm: callOpenRouter,

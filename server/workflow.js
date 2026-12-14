@@ -155,7 +155,23 @@ export function confirmOutcome(res, actionCount, verifyCount) {
 /**
  * Workflow registry and deterministic verified replay engine.
  */
-export function createWorkflowEngine({ request, sessionId = "workflow-engine" } = {}) {
+/**
+ * Workflow replay and the adaptive planner are experimental and off by
+ * default: callers opt in with `experimental: true`, or the process opts in
+ * with BROWSER_RELAY_EXPERIMENTAL naming the feature (or "all").
+ */
+export function requireExperimental(feature, flag) {
+  if (flag === true) return;
+  const env = typeof process !== "undefined" ? process.env?.BROWSER_RELAY_EXPERIMENTAL || "" : "";
+  const on = new Set(env.split(",").map((s) => s.trim()));
+  if (on.has(feature) || on.has("all")) return;
+  const err = new Error(`${feature} is experimental and off; pass experimental: true or set BROWSER_RELAY_EXPERIMENTAL=${feature}`);
+  err.code = "feature_disabled";
+  throw err;
+}
+
+export function createWorkflowEngine({ request, sessionId = "workflow-engine", experimental } = {}) {
+  requireExperimental("workflow", experimental);
   const templates = new Map();
   const stats = new Map();
   // expectUrl is only a precondition if the executor enforces it; an older

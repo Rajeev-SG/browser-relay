@@ -27,6 +27,12 @@ const COMMAND_TIMEOUT_MS = 30_000;
 const EXTENSION_GRACE_MS = 20_000;
 const MAX_BODY_SIZE = 64 * 1024; // 64KB
 const MAX_BATCH_BODY_SIZE = 512 * 1024; // 512KB for /api/batch
+// Experimental client surfaces are off unless named here (comma list:
+// "batch" for /api/batch, "ws" for the /ws RPC endpoint, or "all").
+const EXPERIMENTAL = new Set((process.env.BROWSER_RELAY_EXPERIMENTAL || "").split(",").map((s) => s.trim()).filter(Boolean));
+const experimentalEnabled = (name) => EXPERIMENTAL.has(name) || EXPERIMENTAL.has("all");
+const featureDisabled = (name, what) =>
+  new ApiError(404, "feature_disabled", `${what} is experimental and off; start the daemon with BROWSER_RELAY_EXPERIMENTAL=${name} to enable it`);
 const MAX_CONSOLE_ENTRIES = 1_000;
 const MAX_DOWNLOAD_ENTRIES = 1_000;
 const MAX_NETWORK_ENTRIES = 1_000;
@@ -1257,6 +1263,7 @@ const server = createServer(async (req, res) => {
     }
     if (isAutomationPath(path)) {
       try {
+        if (path === "/api/batch" && !experimentalEnabled("batch")) throw featureDisabled("batch", "/api/batch");
         await ensureExecutor();
         if (req.aborted || res.destroyed) return;
         // Pin a browser-originated request to the executor that is connected
@@ -1410,6 +1417,7 @@ clientWss.on("connection", (ws) => {
         if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ id, ok: true, status: 200, result: { ok: true, tabs } }));
         return;
       }
+      if (path === "/api/batch" && !experimentalEnabled("batch")) throw featureDisabled("batch", "/api/batch");
       if (!isAutomationPath(path)) {
         throw new ApiError(404, "endpoint_not_found", `WS RPC supports /api/tabs, /api/debug, and automation paths; got ${path}`);
       }
@@ -1467,6 +1475,7 @@ server.on("upgrade", (req, socket, head) => {
   }
 
   if (pathname === "/ws") {
+    if (!experimentalEnabled("ws")) { socket.write("HTTP/1.1 404 Not Found\r\n\r\n"); socket.destroy(); return; }
     // Unauthenticated automation endpoint: loopback peers only, whatever the
     // bind host, and never from a browser page.
     if (req.headers.origin || !isLoopbackAddress(req.socket.remoteAddress)) { socket.write("HTTP/1.1 403 Forbidden\r\n\r\n"); socket.destroy(); return; }

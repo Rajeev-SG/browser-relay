@@ -9,6 +9,9 @@ import { setupBenchEnv, startFixtureServer } from "./lib/env.mjs";
 import { DEV_TASKS } from "./lib/tasks.mjs";
 import { summarize, throughputTasksPerSec, round } from "./lib/stats.mjs";
 
+// These are off by default; this benchmark measures the opt-in features, so
+// the daemon it spawns (which inherits process.env) must enable them.
+process.env.BROWSER_RELAY_EXPERIMENTAL ??= "all";
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const RESULTS_DIR = resolve(__dirname, "results");
 

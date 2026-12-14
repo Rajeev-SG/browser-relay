@@ -4,7 +4,7 @@
 //           which automatically compiles successful traces into Tier 0 workflows.
 // - Self-healing: Any Tier 0 selector/assertion failure escalates cleanly to Tier 1 and recompiles.
 
-import { confirmOutcome, countMutations } from "./workflow.js";
+import { confirmOutcome, countMutations, requireExperimental } from "./workflow.js";
 
 const COMPACT_CONTROLS_JS = `(() => {
   const controls = [];
@@ -95,7 +95,9 @@ export async function runAdaptiveTask({
   maxTurns = 4,
   compileOnSuccess = true,
   fastPath = true,
+  experimental,
 }) {
+  requireExperimental("adaptive", experimental);
   const tStart = performance.now();
   let fallbackReason = null;
   let pageTouched = false;

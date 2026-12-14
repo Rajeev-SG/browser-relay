@@ -33,7 +33,7 @@ test("compileWorkflow generalizes string and boolean params cleanly", () => {
 test("workflow engine replays with verification and signals fallback on assertion/selector drift", async () => {
   let failNext = false;
   const calls = [];
-  const engine = createWorkflowEngine({
+  const engine = createWorkflowEngine({ experimental: true,
     request: async (method, path, body) => {
       if (path === "/api/capabilities") return { ok: true, features: ["expect-url"] };
       calls.push({ method, path, body });
@@ -72,7 +72,7 @@ test("workflow engine replays with verification and signals fallback on assertio
 
 test("replayBatch fans out waves across isolated workers via /api/batch", async () => {
   const batches = [];
-  const engine = createWorkflowEngine({
+  const engine = createWorkflowEngine({ experimental: true,
     request: async (_method, path, body) => {
       if (path === "/api/capabilities") return { ok: true, features: ["expect-url"] };
       assert.equal(path, "/api/batch");

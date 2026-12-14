@@ -226,6 +226,8 @@ export function createAutomation({
       }
     return true;
   }
+  // Tabs whose current /api/actions job opted into pipelined input (fastPath).
+  const pipelined = new Set();
   const signals = new Map(),
     jobOrigins = new Map(),
     sessionOrigins = new Map();
@@ -1377,16 +1379,23 @@ export function createAutomation({
         windowsVirtualKeyCode: vk,
         nativeVirtualKeyCode: vk,
       };
-    await Promise.all([
-      cdp(tabId, "Input.dispatchKeyEvent", {
-        type: "keyDown",
-        ...base,
-        ...(!modifiers && (k.length === 1 || k === "Enter")
-          ? { text: k === "Enter" ? "\r" : k }
-          : {}),
-      }),
-      cdp(tabId, "Input.dispatchKeyEvent", { type: "keyUp", ...base }),
-    ]);
+    const down = {
+      type: "keyDown",
+      ...base,
+      ...(!modifiers && (k.length === 1 || k === "Enter")
+        ? { text: k === "Enter" ? "\r" : k }
+        : {}),
+    };
+    // Pipelined keyDown/keyUp is opt-in (fastPath); the default waits for each.
+    if (pipelined.has(tabId))
+      await Promise.all([
+        cdp(tabId, "Input.dispatchKeyEvent", down),
+        cdp(tabId, "Input.dispatchKeyEvent", { type: "keyUp", ...base }),
+      ]);
+    else {
+      await cdp(tabId, "Input.dispatchKeyEvent", down);
+      await cdp(tabId, "Input.dispatchKeyEvent", { type: "keyUp", ...base });
+    }
   }
   async function perform(tabId, action, signal) {
     checkCancelled(signal);
@@ -1834,11 +1843,12 @@ export function createAutomation({
       state(tabId).frames?.[0]?.id &&
       node.frameId !== state(tabId).frames[0].id
     );
-    if (isChildFrame) {
-      // Child iframes require compositor hit-test settlement and strictly sequential
-      // mouseMoved -> mousePressed -> mouseReleased delivery so Chromium routes the
-      // click into the subframe rather than dropping it on the parent frame.
-      await awaitPaint(tabId);
+    if (isChildFrame || !pipelined.has(tabId)) {
+      // Default: strictly sequential mouseMoved -> mousePressed -> mouseReleased.
+      // Child iframes also need compositor hit-test settlement so Chromium routes
+      // the click into the subframe rather than dropping it on the parent frame.
+      // Pipelined dispatch is opt-in (fastPath) and main-frame only.
+      if (isChildFrame) await awaitPaint(tabId);
       await cdp(tabId, "Input.dispatchMouseEvent", { type: "mouseMoved", ...at });
       for (let i = 1; i <= clickCount; i++) {
         await cdp(tabId, "Input.dispatchMouseEvent", {
@@ -2164,6 +2174,10 @@ export function createAutomation({
       return result.observation;
     }
     if (p === "/api/batch" && method === "POST") {
+      // Batches are an experimental daemon feature, gated by the local daemon
+      // (BROWSER_RELAY_EXPERIMENTAL=batch); never reachable from other transports.
+      if (transport !== "local")
+        fail("feature_disabled", "/api/batch is only available through the local daemon", 404);
       const requests = body.requests;
       if (!Array.isArray(requests) || !requests.length || requests.length > 64)
         fail("invalid_request", "requests must contain 1–64 sub-requests");
@@ -2332,7 +2346,6 @@ export function createAutomation({
         }));
         const expr = `(async () => {
           const forceDom = ${!!forceDom};
-          if (!forceDom && document.visibilityState !== 'hidden') return { __fallback: true };
           const stopKey = ${JSON.stringify(stopKey)};
           // The flag lives in this closure; the page only sees a frozen,
           // non-configurable stop function it cannot replace or remove.
@@ -2577,7 +2590,10 @@ export function createAutomation({
                 fail("precondition_failed", `Tab is on ${href}, not ${body.expectUrl}; no actions were run`, 412);
             }
             const forceDom = body.fastPath === true || body.strategy === "fast" || body.strategy === "dom";
+            if (forceDom) pipelined.add(tabId);
+            // Synthetic (fused DOM) execution is opt-in only.
             const canCompoundAll =
+              forceDom &&
               body.actions.length >= 2 &&
               body.actions.every(isCompoundEligible);
             let compoundHandled = false;
@@ -2626,6 +2642,7 @@ export function createAutomation({
             state(tabId).generation++;
             state(tabId).observeCache.clear();
             await releaseInputs(tabId);
+            pipelined.delete(tabId);
             signals.delete(tabId);
           }
         },

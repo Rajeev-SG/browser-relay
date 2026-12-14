@@ -30,7 +30,7 @@ export async function startRelay(t, env = {}, host = '127.0.0.1') {
   const port = await getFreePort();
   const child = spawn(process.execPath, ['server/relay-server.js'], {
     cwd: new URL('../..', import.meta.url),
-    env: { ...process.env, BROWSER_RELAY_HOST: host, BROWSER_RELAY_PORT: String(port), ...env },
+    env: { ...process.env, BROWSER_RELAY_HOST: host, BROWSER_RELAY_PORT: String(port), BROWSER_RELAY_EXPERIMENTAL: 'batch,ws', ...env },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   let output = '';
