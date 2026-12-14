@@ -2215,8 +2215,10 @@ export function createAutomation({
           const forceDom = ${!!forceDom};
           if (!forceDom && document.visibilityState !== 'hidden') return { __fallback: true };
           const stopKey = ${JSON.stringify(stopKey)};
+          // The flag lives in this closure; the page only sees a frozen,
+          // non-configurable stop function it cannot replace or remove.
           const control = { stopped: false };
-          Object.defineProperty(globalThis, stopKey, { value: control, configurable: true });
+          Object.defineProperty(globalThis, stopKey, { value: Object.freeze(() => { control.stopped = true; return true; }), configurable: false, writable: false, enumerable: false });
           const cancelledError = { code: 'task_cancelled', message: 'Task cancelled; later actions were not run', status: 409 };
           const live = () => { if (control.stopped) throw cancelledError; };
           const specs = ${JSON.stringify(specs)};
@@ -2394,7 +2396,7 @@ export function createAutomation({
           } catch (err) {
             return { ok: false, results, error: { code: err?.code || 'action_failed', message: err?.message || String(err), status: err?.status || 409 } };
           } finally {
-            delete globalThis[stopKey];
+            control.stopped = true;
           }
         })()`;
         checkCancelled(signal);
@@ -2417,13 +2419,15 @@ export function createAutomation({
             // seen it (JS is single-threaded, so the program cannot start
             // another action afterwards) and the program has wound down.
             const stop = send(tabId, "Runtime.evaluate", {
-              expression: `(() => { const c = globalThis[${JSON.stringify(stopKey)}]; if (c) c.stopped = true; return !!c; })()`,
+              expression: `(() => { const f = globalThis[${JSON.stringify(stopKey)}]; return typeof f === "function" && f() === true; })()`,
               returnByValue: true,
-            }).catch(() => {});
-            job.hold(stop.then(() => Promise.race([
-              program.catch(() => {}),
-              new Promise((resolve) => setTimeout(resolve, 2000)),
-            ])));
+            }).then((res) => res?.result?.value === true, () => false);
+            // Confirmed stop: the page cannot start another action, so wait
+            // at most 2 s for it to wind down. Unconfirmed: hold the tab until
+            // the program itself settles (or its context is destroyed).
+            job.hold(stop.then((confirmed) => confirmed
+              ? Promise.race([program.catch(() => {}), new Promise((resolve) => setTimeout(resolve, 2000))])
+              : program.catch(() => {})));
           }
           throw error;
         } finally {

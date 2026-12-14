@@ -53,7 +53,7 @@ test('Blocker 2: a cancelled compound page program is told to stop and holds the
       sent.push({ method, expression: params?.expression || '' });
       if (method === 'Runtime.evaluate' && params.awaitPromise && params.expression.includes('const specs'))
         return new Promise((resolve) => { finishProgram = resolve; });
-      if (method === 'Runtime.evaluate' && params.expression.includes('.stopped = true')) return { result: { value: true } };
+      if (method === 'Runtime.evaluate' && params.expression.includes('f() === true')) return { result: { value: true } };
       if (method === 'Runtime.evaluate') return { result: { value: 0 } };
       return {};
     },
@@ -68,7 +68,7 @@ test('Blocker 2: a cancelled compound page program is told to stop and holds the
   const cancelled = await pending;
   assert.equal(cancelled.ok, false);
   assert.equal(cancelled.task.status, 'cancelled');
-  assert.ok(sent.some((c) => c.expression.includes('.stopped = true')), 'stop flag raised in page');
+  assert.ok(sent.some((c) => c.expression.includes('f() === true')), 'stop flag raised in page');
 
   // The next job on the tab must wait until the old program has settled.
   let nextStarted = false;
@@ -79,4 +79,34 @@ test('Blocker 2: a cancelled compound page program is told to stop and holds the
   finishProgram({ result: { value: { ok: false, results: [], error: { code: 'task_cancelled' } } } });
   await next;
   assert.equal(nextStarted, true);
+});
+
+test('Blocker 2: an unconfirmed stop (page tampered with the hook) holds the tab until the program settles', async () => {
+  const { createAutomation } = await import('../extension/automation.js');
+  let finishProgram;
+  const executor = createAutomation({
+    resolveTab: async () => 1,
+    send: async (_tab, method, params) => {
+      if (method === 'Runtime.evaluate' && params.awaitPromise && params.expression.includes('const specs'))
+        return new Promise((resolve) => { finishProgram = resolve; });
+      if (method === 'Runtime.evaluate' && params.expression.includes('f() === true')) return { result: { value: false } };
+      if (method === 'Runtime.evaluate') return { result: { value: 0 } };
+      return {};
+    },
+  });
+  const taskId = `job_${crypto.randomUUID()}`;
+  const pending = executor.request('POST', '/api/actions', {
+    tabId: 't_AAAAAAAAAA', sessionId: 's1', taskId, fastPath: true, observe: 'none',
+    actions: [{ type: 'wait', target: { selector: '#late' }, timeoutMs: 5000 }, { type: 'click', target: { selector: '#late' } }],
+  });
+  await new Promise((r) => setTimeout(r, 20));
+  executor.request('POST', `/api/tasks/${taskId}/cancel`, { sessionId: 's1' });
+  await pending;
+  let nextStarted = false;
+  const next = executor.request('POST', '/api/evaluate', { tabId: 't_AAAAAAAAAA', sessionId: 's1', expression: '1' })
+    .then(() => { nextStarted = true; });
+  await new Promise((r) => setTimeout(r, 2300));
+  assert.equal(nextStarted, false, 'no 2 s release when the stop was not confirmed');
+  finishProgram({ result: { value: { ok: false, results: [] } } });
+  await next;
 });
