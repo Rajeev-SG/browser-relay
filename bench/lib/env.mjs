@@ -161,6 +161,7 @@ export async function setupBenchEnv({
   headed = false,
   viewport = { width: 1280, height: 960 },
   startUrl = "about:blank",
+  serviceWorkers,
 } = {}) {
   const { buildDir, sha, ephemeral } = await materializeBuild(gitRef);
   const runDir = await mkdtemp(join(tmpdir(), "relay-moonshot-run-"));
@@ -231,6 +232,7 @@ export async function setupBenchEnv({
       channel: "chromium",
       headless: !headed,
       viewport,
+      serviceWorkers,
       args: [
         `--disable-extensions-except=${extDir}`,
         `--load-extension=${extDir}`,
