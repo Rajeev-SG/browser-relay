@@ -1845,10 +1845,12 @@ export function createAutomation({
     );
     if (isChildFrame || !pipelined.has(tabId)) {
       // Default: strictly sequential mouseMoved -> mousePressed -> mouseReleased.
-      // Child iframes also need compositor hit-test settlement so Chromium routes
-      // the click into the subframe rather than dropping it on the parent frame.
-      // Pipelined dispatch is opt-in (fastPath) and main-frame only.
-      if (isChildFrame) await awaitPaint(tabId);
+      // Pipelined dispatch is opt-in (fastPath) and main-frame only. Child
+      // iframes also need compositor hit-test settlement so Chromium routes the
+      // click into the subframe; without it the faster waits let a click land
+      // before a fresh iframe is hit-testable and it is silently dropped.
+      const settle = isChildFrame;
+      if (settle) await awaitPaint(tabId);
       await cdp(tabId, "Input.dispatchMouseEvent", { type: "mouseMoved", ...at });
       for (let i = 1; i <= clickCount; i++) {
         await cdp(tabId, "Input.dispatchMouseEvent", {
@@ -1864,7 +1866,7 @@ export function createAutomation({
           clickCount: i,
         });
       }
-      await awaitPaint(tabId);
+      if (settle) await awaitPaint(tabId);
     } else {
       const mouseOps = [
         cdp(tabId, "Input.dispatchMouseEvent", { type: "mouseMoved", ...at }),
