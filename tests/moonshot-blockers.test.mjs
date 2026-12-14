@@ -396,3 +396,16 @@ test('Should-fix: /ws refuses non-loopback peers even when the relay binds a wid
   ws.terminate();
   assert.equal(status, 403);
 });
+
+test('Should-fix: SDK batch puts the session on GET children in the query', async () => {
+  const { createBrowser } = await import('../server/sdk.js');
+  let sent;
+  const browser = createBrowser({ sessionId: 'lease-1', request: async (_m, path, body) => { if (path === '/api/batch') sent = body; return { ok: true }; } });
+  await browser.batch([
+    { method: 'GET', path: '/api/observe?tabId=t_AAAAAAAAAA' },
+    { method: 'POST', path: '/api/read', body: { tabId: 't_AAAAAAAAAA' } },
+  ]);
+  await browser.dispose().catch(() => {});
+  assert.equal(new URL(sent.requests[0].path, 'http://x').searchParams.get('sessionId'), 'lease-1');
+  assert.equal(sent.requests[1].body.sessionId, 'lease-1');
+});

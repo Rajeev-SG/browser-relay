@@ -407,14 +407,20 @@ export function createBrowser({
     tab,
     open: async (url) =>
       tab((await request("POST", "/api/tabs/create", { url })).tabId),
+    // Children carry the caller's session where the executor reads it: the
+    // query string for GET, the body otherwise.
     batch: (requests, options = {}) =>
       request("POST", "/api/batch", {
-        requests: requests.map((r) => ({
-          ...r,
-          body: r.body && typeof r.body === "object" ? { sessionId, ...r.body } : { sessionId },
-        })),
+        requests: requests.map((r) => {
+          if (String(r.method || "POST").toUpperCase() === "GET") {
+            const q = new URL(r.path, "http://relay.local");
+            if (!q.searchParams.has("sessionId")) q.searchParams.set("sessionId", sessionId);
+            return { ...r, path: q.pathname + q.search };
+          }
+          return { ...r, body: r.body && typeof r.body === "object" ? { sessionId, ...r.body } : { sessionId } };
+        }),
         parallel: options.parallel !== false,
-      }),
+      }, options),
     capabilities: () => request("GET", "/api/capabilities"),
     tasks: {
       get: async (id) =>
