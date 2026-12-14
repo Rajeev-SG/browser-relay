@@ -49,3 +49,22 @@ export const isAutomationPath = (path) =>
     "/api/tabs/release",
     "/api/tabs/handoff",
   ].includes(path) || path.startsWith("/api/tasks/");
+
+// Workflow URL preconditions. A pattern is an absolute http(s) URL in which
+// `*` matches any run of characters. Everything up to the first `*` must
+// spell out the full origin and the "/" after it, so a pattern can never
+// match a different site (e.g. "https://a.test*" would match a.test.evil).
+export function urlPatternError(pattern) {
+  if (typeof pattern !== "string" || !pattern || pattern.length > 2048) return "urlPattern must be a non-empty string";
+  const prefix = pattern.split("*")[0];
+  let origin;
+  try { origin = new URL(prefix).origin; } catch { return "urlPattern must start with an absolute URL"; }
+  if (!/^https?:/.test(prefix)) return "urlPattern must be http(s)";
+  if (!prefix.startsWith(origin + "/")) return "urlPattern must spell out the origin and path start before any *";
+  return null;
+}
+export function matchesUrlPattern(pattern, href) {
+  if (urlPatternError(pattern)) return false;
+  const source = pattern.split("*").map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join(".*");
+  return new RegExp(`^${source}$`).test(String(href));
+}

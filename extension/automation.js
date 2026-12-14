@@ -1,7 +1,7 @@
 import { createTaskQueue, TaskError, checkCancelled, pause } from "./tasks.js";
 import { observationRecords, textPage } from "./observations.js";
 import { createSessions } from "./sessions.js";
-import { PROTOCOL_VERSION, FEATURES, isAutomationPath, isTaskRequest } from "./protocol.js";
+import { PROTOCOL_VERSION, FEATURES, isAutomationPath, isTaskRequest, urlPatternError, matchesUrlPattern } from "./protocol.js";
 
 const valueOf = (v) => v?.value;
 const compact = (s, n = 180) =>
@@ -2248,6 +2248,8 @@ export function createAutomation({
     }
     if (p === "/api/actions" && method === "POST") {
       validate(body.actions);
+      if (body.expectUrl !== undefined && urlPatternError(body.expectUrl))
+        fail("invalid_request", `expectUrl: ${urlPatternError(body.expectUrl)}`);
       if (
         !["none", "snapshot", "read", "screenshot", "both", "compact"].includes(
           body.observe || "snapshot",
@@ -2530,6 +2532,13 @@ export function createAutomation({
           sessions.check(tabId, sessionId);
           signals.set(tabId, signal);
           try {
+            if (body.expectUrl !== undefined) {
+              // Page precondition, checked inside the job so nothing else can
+              // act on the tab between this check and the first action.
+              const href = await evaluate(tabId, "location.href");
+              if (!matchesUrlPattern(body.expectUrl, href))
+                fail("precondition_failed", `Tab is on ${href}, not ${body.expectUrl}; no actions were run`, 412);
+            }
             const forceDom = body.fastPath === true || body.strategy === "fast" || body.strategy === "dom";
             const canCompoundAll =
               body.actions.length >= 2 &&

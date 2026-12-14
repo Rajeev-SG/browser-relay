@@ -141,6 +141,12 @@ export async function runAdaptiveTask({
     request("POST", "/api/evaluate", { tabId, sessionId, expression: COMPACT_CONTROLS_JS }),
   ]);
   browserTimeMs += performance.now() - tbInit;
+  // Bind any compiled workflow to the page the task started on.
+  let startPattern = null;
+  try {
+    const u = new URL(domInfo?.value?.url);
+    if (/^https?:$/.test(u.protocol)) startPattern = `${u.origin}${u.pathname}*`;
+  } catch {}
 
   const messages = [
     { role: "system", content: BATCH_SYSTEM_PROMPT },
@@ -255,9 +261,10 @@ export async function runAdaptiveTask({
   if (finished && compileOnSuccess && workflowEngine && workflowId && executedActions.length) {
     // Only compile if all executed actions use durable selectors (not ephemeral AX refs)
     const allDurable = executedActions.every((a) => !a.target?.ref);
-    if (allDurable) {
+    if (allDurable && startPattern) {
       compiledWorkflow = workflowEngine.compileAndRegister({
         id: workflowId,
+        urlPattern: startPattern,
         actions: executedActions,
         verifyActions: compiledVerifyActions,
         sampleParams: params,

@@ -5,6 +5,7 @@ import { compileWorkflow, instantiateWorkflow, createWorkflowEngine } from "../s
 test("compileWorkflow generalizes string and boolean params cleanly", () => {
   const tpl = compileWorkflow({
     id: "invoice-search",
+    urlPattern: "https://app.test/invoices*",
     sampleParams: { query: "invoice-42", owner: "alice", active: true },
     actions: [
       { type: "fill", target: { selector: "#query" }, text: "invoice-42" },
@@ -44,6 +45,7 @@ test("workflow engine replays with verification and signals fallback on assertio
 
   engine.compileAndRegister({
     id: "wf-demo",
+    urlPattern: "https://app.test/*",
     sampleParams: { q: "abc" },
     actions: [{ type: "fill", target: { selector: "#q" }, text: "abc" }],
     verifyActions: [{ type: "assert", target: { selector: "#out" }, textIncludes: "abc" }],
@@ -82,6 +84,7 @@ test("replayBatch fans out waves across isolated workers via /api/batch", async 
 
   engine.compileAndRegister({
     id: "batch-wf",
+    urlPattern: "https://app.test/*",
     sampleParams: { q: "seed" },
     actions: [{ type: "fill", target: { selector: "#q" }, text: "seed" }],
   });

@@ -211,12 +211,12 @@ test('Blocker 4: replay and planner report success only for completed, verified 
   const { runAdaptiveTask } = await import('../server/adaptive-agent.js');
   // A response that never says ok:false but confirms nothing.
   const engine = createWorkflowEngine({ request: async () => ({}) });
-  engine.compileAndRegister({ id: 'wf', actions: [{ type: 'click', target: { selector: '#go' } }], verifyActions: [{ type: 'assert', target: { selector: '#out' } }] });
+  engine.compileAndRegister({ id: 'wf', urlPattern: 'https://app.test/*', actions: [{ type: 'click', target: { selector: '#go' } }], verifyActions: [{ type: 'assert', target: { selector: '#out' } }] });
   const replay = await engine.replay('wf', { tabId: 't_AAAAAAAAAA' });
   assert.equal(replay.ok, false);
 
   const completedNoAsserts = createWorkflowEngine({ request: async () => ({ ok: true, task: { status: 'completed', results: [{ type: 'click' }] } }) });
-  completedNoAsserts.compileAndRegister({ id: 'wf', actions: [{ type: 'click', target: { selector: '#go' } }], verifyActions: [{ type: 'assert', target: { selector: '#out' } }] });
+  completedNoAsserts.compileAndRegister({ id: 'wf', urlPattern: 'https://app.test/*', actions: [{ type: 'click', target: { selector: '#go' } }], verifyActions: [{ type: 'assert', target: { selector: '#out' } }] });
   const unverified = await completedNoAsserts.replay('wf', { tabId: 't_AAAAAAAAAA' });
   assert.equal(unverified.verified, false);
 
@@ -225,4 +225,44 @@ test('Blocker 4: replay and planner report success only for completed, verified 
   const callLlm = async () => ({ content: JSON.stringify({ actions: [], done: true }), latencyMs: 1, tokens: { input: 1, output: 1 }, costUsd: 0 });
   const planned = await runAdaptiveTask({ request, callLlm, tabId: 't_AAAAAAAAAA', instruction: 'x', maxTurns: 2 });
   assert.equal(planned.ok, false);
+});
+
+test('Blocker 5: workflow urlPattern is checked in the browser before any step, for replay and every batch item', async () => {
+  const { createAutomation } = await import('../extension/automation.js');
+  const { createWorkflowEngine } = await import('../server/workflow.js');
+  let href = 'https://bank.evil.test/transfer';
+  const dispatched = [];
+  const executor = createAutomation({
+    resolveTab: async (id) => (id === 't_AAAAAAAAAA' ? 1 : 2),
+    send: async (tab, method, params) => {
+      if (method === 'Runtime.evaluate' && params.expression === 'location.href') return { result: { value: tab === 1 ? href : 'https://app.test/form' } };
+      if (method === 'Runtime.evaluate') { dispatched.push({ tab, expression: params.expression.slice(0, 30) }); return { result: { value: { ok: true, results: [{ type: 'click', clicked: true }, { type: 'assert', asserted: true }] } } }; }
+      if (method.startsWith('Input.') || method.startsWith('DOM.')) dispatched.push({ tab, method });
+      return {};
+    },
+  });
+  const engine = createWorkflowEngine({ request: (m, p, b) => executor.request(m, p, b) });
+  assert.throws(() => engine.compileAndRegister({ id: 'loose', actions: [{ type: 'click', target: { selector: '#go' } }] }), /urlPattern is required/);
+  assert.throws(() => engine.compileAndRegister({ id: 'bad', urlPattern: 'https://app.test*', actions: [{ type: 'click', target: { selector: '#go' } }] }), /origin/);
+  engine.compileAndRegister({
+    id: 'pay', urlPattern: 'https://app.test/form*',
+    actions: [{ type: 'click', target: { selector: '#pay' } }],
+    verifyActions: [{ type: 'assert', target: { selector: '#done' } }],
+  });
+
+  const wrongSite = await engine.replay('pay', { tabId: 't_AAAAAAAAAA', sessionId: 's1', fastPath: true });
+  assert.equal(wrongSite.ok, false);
+  assert.equal(wrongSite.code, 'precondition_failed');
+  assert.equal(dispatched.length, 0, 'nothing ran on the wrong site');
+
+  const batch = await engine.replayBatch('pay', [{}, {}], { workers: [{ tabId: 't_AAAAAAAAAA', sessionId: 's1' }, { tabId: 't_BBBBBBBBBB', sessionId: 's2' }], fastPath: true });
+  assert.equal(batch.results[0].ok, false);
+  assert.equal(batch.results[0].code, 'precondition_failed');
+  assert.equal(batch.results[1].ok, true, 'the item on the right page still runs');
+  assert.ok(dispatched.every((d) => d.tab === 2), 'only the matching tab was touched');
+
+  href = 'https://app.test/form?step=1';
+  dispatched.length = 0;
+  const rightSite = await engine.replay('pay', { tabId: 't_AAAAAAAAAA', sessionId: 's1', fastPath: true });
+  assert.equal(rightSite.ok, true);
 });

@@ -3,6 +3,8 @@
 // extension round-trip with built-in assertions (0 LLM calls), and returns structured
 // fallback context on any selector/assertion drift.
 
+import { urlPatternError } from "../extension/protocol.js";
+
 function escapeRegex(s) {
   return String(s).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
@@ -33,6 +35,11 @@ export function compileWorkflow({
 }) {
   if (!id || typeof id !== "string") throw new Error("workflow id is required");
   if (!Array.isArray(actions) || !actions.length) throw new Error("actions must be a non-empty array");
+  // A workflow is bound to the page it was recorded on. `anyPage: true` is an
+  // explicit opt-out for workflows that must run anywhere.
+  if (urlPattern !== null && urlPatternError(urlPattern)) throw new Error(`urlPattern: ${urlPatternError(urlPattern)}`);
+  if (urlPattern === null && metadata.anyPage !== true)
+    throw new Error("urlPattern is required (or metadata.anyPage: true to run on any page)");
 
   // Sort string param values by descending length to avoid partial substring collisions
   const stringBindings = Object.entries(sampleParams)
@@ -171,6 +178,7 @@ export function createWorkflowEngine({ request, sessionId = "workflow-engine" } 
       const res = await request("POST", "/api/actions", {
         tabId,
         sessionId: sid,
+        ...(template.urlPattern ? { expectUrl: template.urlPattern } : {}),
         actions: combinedActions,
         fastPath: fastPath !== undefined ? fastPath : template.fastPath,
         observe,
@@ -242,6 +250,7 @@ export function createWorkflowEngine({ request, sessionId = "workflow-engine" } 
           body: {
             tabId: w.tabId,
             sessionId: w.sessionId || `${sessionId}-w${idx}`,
+            ...(template.urlPattern ? { expectUrl: template.urlPattern } : {}),
             actions: [...mat.actions, ...mat.verifyActions],
             fastPath: fastPath !== undefined ? fastPath : template.fastPath,
             observe,
