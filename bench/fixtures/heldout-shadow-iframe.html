@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Held-Out Shadow & Frame Audit</title>
+  <style>
+    body { font: 16px system-ui; max-width: 780px; margin: 24px auto; }
+    iframe { width: 340px; height: 90px; border: 1px solid #94a3b8; }
+    button { font: inherit; padding: 8px 12px; }
+  </style>
+</head>
+<body>
+  <h1>Component Audit</h1>
+  <div id="shadow-panel"></div>
+  <iframe id="child-frame" title="Audit Frame" src="/heldout-frame"></iframe>
+  <p role="status" id="audit-status">Pending</p>
+  <ul>
+    <li><a href="https://example.com/docs/spec">Spec Docs</a></li>
+    <li><a href="https://example.com/docs/api">API Guide</a></li>
+  </ul>
+  <script>
+    const host = document.getElementById('shadow-panel');
+    const root = host.attachShadow({ mode: 'open' });
+    root.innerHTML = '<button id="shadow-approve">Approve Shadow</button>';
+    root.getElementById('shadow-approve').addEventListener('click', () => {
+      root.getElementById('shadow-approve').textContent = 'Shadow Approved';
+      const st = document.getElementById('audit-status');
+      st.dataset.shadow = 'true';
+      if (st.dataset.frame === 'true') st.textContent = 'Audit Complete';
+      else st.textContent = 'Shadow Approved';
+    });
+    window.addEventListener('message', (e) => {
+      if (e.data === 'frame-approved') {
+        const st = document.getElementById('audit-status');
+        st.dataset.frame = 'true';
+        if (st.dataset.shadow === 'true') st.textContent = 'Audit Complete';
+        else st.textContent = 'Frame Approved';
+      }
+    });
+  </script>
+</body>
+</html>

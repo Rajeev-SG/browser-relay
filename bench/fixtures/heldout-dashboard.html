@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Held-Out Dynamic Dashboard</title>
+  <style>
+    body { font: 16px system-ui; max-width: 820px; margin: 24px auto; }
+    fieldset { display: inline-block; vertical-align: top; margin: 10px; padding: 14px; }
+    .stage { position: relative; border: 1px solid #cbd5e1; padding: 14px; margin: 12px 0; }
+    .cover { position: absolute; inset: 0; background: rgba(241,245,249,0.92); display: none; place-items: center; z-index: 5; }
+    [role="switch"] { display: inline-block; border: 1px solid #64748b; padding: 8px 14px; cursor: pointer; border-radius: 999px; }
+    button { font: inherit; padding: 8px 12px; }
+  </style>
+</head>
+<body>
+  <h1>Regional Control Panel</h1>
+  <div class="stage">
+    <button id="unlock-btn" type="button">Unlock Controls</button>
+    <button id="deploy-btn" type="button" disabled>Publish Region</button>
+    <div id="busy-cover" class="cover">Syncing...</div>
+  </div>
+  <fieldset>
+    <legend>North</legend>
+    <button id="north-save" type="button">Save</button>
+  </fieldset>
+  <fieldset>
+    <legend>South</legend>
+    <button id="south-save" type="button">Save</button>
+  </fieldset>
+  <div>
+    <div id="alerts-switch" role="switch" aria-checked="false" tabindex="0" aria-label="Enable live alerts">Alerts: OFF</div>
+  </div>
+  <p role="status" id="dash-status">Idle</p>
+  <script>
+    const params = new URLSearchParams(location.search);
+    const delayMs = Number(params.get('delay') ?? 120);
+    const state = { published: false, saved: null, alerts: false };
+    function sync() {
+      const el = document.getElementById('dash-status');
+      el.textContent = `published=${state.published} saved=${state.saved || 'none'} alerts=${state.alerts}`;
+      el.dataset.state = JSON.stringify(state);
+      localStorage.setItem('heldout-dash-state', JSON.stringify(state));
+    }
+    document.getElementById('unlock-btn').addEventListener('click', () => {
+      const cover = document.getElementById('busy-cover');
+      cover.style.display = 'grid';
+      const finish = () => {
+        cover.style.display = 'none';
+        document.getElementById('deploy-btn').disabled = false;
+      };
+      if (delayMs <= 0) finish();
+      else setTimeout(finish, delayMs);
+    });
+    document.getElementById('deploy-btn').addEventListener('click', () => { state.published = true; sync(); });
+    document.getElementById('north-save').addEventListener('click', () => { state.saved = 'North'; sync(); });
+    document.getElementById('south-save').addEventListener('click', () => { state.saved = 'South'; sync(); });
+    document.getElementById('alerts-switch').addEventListener('click', (e) => {
+      state.alerts = !state.alerts;
+      e.currentTarget.setAttribute('aria-checked', String(state.alerts));
+      e.currentTarget.textContent = state.alerts ? 'Alerts: ON' : 'Alerts: OFF';
+      sync();
+    });
+    sync();
+  </script>
+</body>
+</html>

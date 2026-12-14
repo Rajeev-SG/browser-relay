@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Invoice Search Fixture</title>
+  <style>
+    body { font: 16px system-ui; max-width: 820px; margin: 24px auto; }
+    label { display: block; margin: 10px 0; }
+    button, input, select { font: inherit; padding: 8px; }
+    nav a { margin-right: 12px; }
+  </style>
+</head>
+<body>
+  <nav>
+    <a href="/invoice-form.html?view=all">All Invoices</a>
+    <a href="/invoice-form.html?view=overdue">Overdue</a>
+    <a href="/table-workflow.html">Operations Table</a>
+  </nav>
+  <h1>Invoice Search</h1>
+  <form id="form">
+    <label>Search <input name="query" id="query"></label>
+    <label>Owner
+      <select name="owner" id="owner">
+        <option value="all">All</option>
+        <option value="alice">Alice</option>
+        <option value="bob">Bob</option>
+        <option value="carol">Carol</option>
+      </select>
+    </label>
+    <label><input type="checkbox" name="active" id="active"> Active only</label>
+    <button type="submit" id="submit-btn">Search records</button>
+  </form>
+  <p role="status" id="status">Ready</p>
+  <button id="add" type="button">Add row</button>
+  <ul id="rows"><li>Initial row</li></ul>
+  <script>
+    const params = new URLSearchParams(location.search);
+    const delayMs = Number(params.get('delay') ?? 120);
+    const $ = (s) => document.querySelector(s);
+    $('#form').onsubmit = (e) => {
+      e.preventDefault();
+      delete $('#status').dataset.ready;
+      $('#status').textContent = 'Loading';
+      const finish = () => {
+        const result = `Found: ${$('#query').value} / ${$('#owner').value} / ${$('#active').checked ? 'active' : 'all'}`;
+        $('#status').textContent = result;
+        $('#status').dataset.ready = 'true';
+        localStorage.setItem('invoice-last-search', result);
+      };
+      if (delayMs <= 0) finish();
+      else setTimeout(finish, delayMs);
+    };
+    $('#add').onclick = () => {
+      const count = document.querySelectorAll('#rows li').length + 1;
+      $('#rows').insertAdjacentHTML('beforeend', `<li>Added row ${count}</li>`);
+    };
+  </script>
+</body>
+</html>

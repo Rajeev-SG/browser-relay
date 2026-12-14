@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>TodoMVC Local Fixture</title>
+  <style>
+    body { font: 16px/1.4 system-ui, sans-serif; max-width: 560px; margin: 32px auto; color: #1f2937; }
+    .todoapp { background: #fff; border: 1px solid #e5e7eb; border-radius: 8px; padding: 20px; }
+    h1 { margin: 0 0 12px; font-size: 28px; }
+    .new-todo { width: 100%; box-sizing: border-box; padding: 10px 12px; font-size: 16px; border: 1px solid #cbd5e1; border-radius: 6px; }
+    .todo-list { list-style: none; padding: 0; margin: 14px 0; }
+    .todo-list li { display: flex; align-items: center; gap: 10px; padding: 8px 4px; border-bottom: 1px solid #f1f5f9; }
+    .todo-list li.completed label { text-decoration: line-through; color: #94a3b8; }
+    .footer { display: flex; justify-content: space-between; align-items: center; margin-top: 12px; font-size: 14px; }
+    .filters { list-style: none; display: flex; gap: 10px; padding: 0; margin: 0; }
+    .filters a { text-decoration: none; color: #334155; padding: 3px 8px; border-radius: 4px; border: 1px solid transparent; }
+    .filters a.selected { border-color: #94a3b8; font-weight: 600; }
+  </style>
+</head>
+<body>
+  <section class="todoapp">
+    <header class="header">
+      <h1>todos</h1>
+      <input class="new-todo" placeholder="What needs to be done?" autofocus>
+    </header>
+    <section class="main">
+      <ul class="todo-list"></ul>
+    </section>
+    <footer class="footer" style="display:none">
+      <span class="todo-count"></span>
+      <ul class="filters">
+        <li><a href="#/" class="selected">All</a></li>
+        <li><a href="#/active">Active</a></li>
+        <li><a href="#/completed">Completed</a></li>
+      </ul>
+      <button class="clear-completed" style="display:none">Clear completed</button>
+    </footer>
+  </section>
+  <script>
+    const STORAGE_KEY = 'react-todos';
+    const input = document.querySelector('.new-todo');
+    const list = document.querySelector('.todo-list');
+    const footer = document.querySelector('.footer');
+    const countEl = document.querySelector('.todo-count');
+    const clearBtn = document.querySelector('.clear-completed');
+
+    function load() {
+      try { return JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]'); }
+      catch { return []; }
+    }
+    function save(items) {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(items));
+    }
+    function filterMode() {
+      if (location.hash === '#/active') return 'active';
+      if (location.hash === '#/completed') return 'completed';
+      return 'all';
+    }
+    function render() {
+      const items = load();
+      const mode = filterMode();
+      const visible = items.filter((item) =>
+        mode === 'active' ? !item.completed : mode === 'completed' ? item.completed : true
+      );
+      list.innerHTML = '';
+      for (const item of visible) {
+        const li = document.createElement('li');
+        if (item.completed) li.className = 'completed';
+        const div = document.createElement('div');
+        div.className = 'view';
+        const toggle = document.createElement('input');
+        toggle.className = 'toggle';
+        toggle.type = 'checkbox';
+        toggle.checked = !!item.completed;
+        toggle.setAttribute('aria-label', `Toggle ${item.title}`);
+        toggle.addEventListener('click', () => {
+          const updated = load().map((t) => t.id === item.id ? { ...t, completed: !t.completed } : t);
+          save(updated);
+          render();
+        });
+        const label = document.createElement('label');
+        label.textContent = item.title;
+        div.append(toggle, label);
+        li.append(div);
+        list.append(li);
+      }
+      const activeCount = items.filter((i) => !i.completed).length;
+      footer.style.display = items.length ? 'flex' : 'none';
+      countEl.innerHTML = `<strong>${activeCount}</strong> ${activeCount === 1 ? 'item' : 'items'} left`;
+      clearBtn.style.display = items.some((i) => i.completed) ? 'inline-block' : 'none';
+      document.querySelectorAll('.filters a').forEach((a) => {
+        const href = a.getAttribute('href');
+        const active = (mode === 'all' && href === '#/') ||
+          (mode === 'active' && href === '#/active') ||
+          (mode === 'completed' && href === '#/completed');
+        a.classList.toggle('selected', active);
+      });
+    }
+
+    input.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter') return;
+      const title = input.value.trim();
+      if (!title) return;
+      const items = load();
+      items.push({ id: String(Date.now()) + '-' + Math.random().toString(36).slice(2, 6), title, completed: false });
+      save(items);
+      input.value = '';
+      render();
+    });
+
+    clearBtn.addEventListener('click', () => {
+      save(load().filter((i) => !i.completed));
+      render();
+    });
+
+    window.addEventListener('hashchange', render);
+    render();
+  </script>
+</body>
+</html>

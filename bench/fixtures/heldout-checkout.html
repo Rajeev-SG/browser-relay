@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Held-Out Checkout Wizard</title>
+  <style>
+    body { font: 16px system-ui; max-width: 720px; margin: 24px auto; }
+    fieldset { margin: 14px 0; padding: 14px; border: 1px solid #cbd5e1; border-radius: 6px; }
+    label { display: block; margin: 8px 0; }
+    button, input, select { font: inherit; padding: 7px 10px; }
+    #receipt { margin-top: 16px; padding: 12px; background: #ecfdf5; border: 1px solid #6ee7b7; display: none; }
+  </style>
+</head>
+<body>
+  <h1>Order Checkout</h1>
+  <form id="checkout-form">
+    <fieldset>
+      <legend>Customer</legend>
+      <label>Full name <input id="customer-name" name="customerName"></label>
+      <label>Work email <input id="customer-email" name="customerEmail"></label>
+    </fieldset>
+    <fieldset>
+      <legend>Delivery</legend>
+      <label>Shipping speed
+        <select id="shipping" name="shipping">
+          <option value="standard">Standard (Free)</option>
+          <option value="express">Express ($15)</option>
+          <option value="overnight">Overnight ($35)</option>
+        </select>
+      </label>
+      <label>Coupon code <input id="coupon" name="coupon"></label>
+      <button type="button" id="apply-coupon">Apply coupon</button>
+      <span id="coupon-status" role="status">No coupon</span>
+    </fieldset>
+    <label><input type="checkbox" id="accept-terms" name="terms"> I accept the order terms</label>
+    <button type="submit" id="place-order">Place order</button>
+  </form>
+  <div id="receipt" role="status"></div>
+  <script>
+    const params = new URLSearchParams(location.search);
+    const delayMs = Number(params.get('delay') ?? 80);
+    let discount = 0;
+    document.getElementById('apply-coupon').addEventListener('click', () => {
+      const code = document.getElementById('coupon').value.trim().toUpperCase();
+      const status = document.getElementById('coupon-status');
+      status.textContent = 'Checking coupon...';
+      delete status.dataset.applied;
+      const done = () => {
+        if (code === 'SAVE20') {
+          discount = 20;
+          status.textContent = 'Coupon applied: 20% off';
+          status.dataset.applied = 'SAVE20';
+        } else {
+          discount = 0;
+          status.textContent = 'Invalid coupon';
+          status.dataset.applied = 'NONE';
+        }
+      };
+      if (delayMs <= 0) done();
+      else setTimeout(done, delayMs);
+    });
+    document.getElementById('checkout-form').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const name = document.getElementById('customer-name').value.trim();
+      const email = document.getElementById('customer-email').value.trim();
+      const shipping = document.getElementById('shipping').value;
+      const terms = document.getElementById('accept-terms').checked;
+      const receipt = document.getElementById('receipt');
+      if (!name || !email || !terms) {
+        receipt.style.display = 'block';
+        receipt.textContent = 'Missing required checkout fields';
+        return;
+      }
+      const order = { name, email, shipping, discount, terms, status: 'confirmed' };
+      localStorage.setItem('heldout-checkout-order', JSON.stringify(order));
+      receipt.style.display = 'block';
+      receipt.dataset.confirmed = 'true';
+      receipt.textContent = `Confirmed: ${name} (${email}) | ${shipping} | discount=${discount}%`;
+    });
+  </script>
+</body>
+</html>

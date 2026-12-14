@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Operations Table Fixture</title>
+  <style>
+    body { font: 16px system-ui; max-width: 860px; margin: 24px auto; }
+    .controls { display: flex; gap: 12px; align-items: center; margin-bottom: 16px; }
+    table { width: 100%; border-collapse: collapse; margin-bottom: 16px; }
+    th, td { border: 1px solid #cbd5e1; padding: 8px 10px; text-align: left; }
+    dialog { border: 1px solid #94a3b8; border-radius: 8px; padding: 18px; }
+    .modal-panel { border: 1px solid #94a3b8; padding: 16px; margin: 12px 0; background: #f8fafc; }
+    .modal-panel[hidden] { display: none; }
+    button, input, select { font: inherit; padding: 6px 10px; }
+  </style>
+</head>
+<body>
+  <h1>Operations Queue</h1>
+  <div class="controls">
+    <label>Filter <input id="filter-input" placeholder="Filter records"></label>
+    <label>Priority
+      <select id="priority-filter">
+        <option value="all">All</option>
+        <option value="high">High</option>
+        <option value="normal">Normal</option>
+      </select>
+    </label>
+    <button id="open-add" type="button">New Entry</button>
+  </div>
+  <section id="add-panel" class="modal-panel" hidden aria-label="New Entry Form">
+    <h2>Add Queue Entry</h2>
+    <label>Title <input id="entry-title" placeholder="Entry title"></label>
+    <label>Priority
+      <select id="entry-priority">
+        <option value="normal">Normal</option>
+        <option value="high">High</option>
+      </select>
+    </label>
+    <button id="confirm-add" type="button">Confirm Entry</button>
+  </section>
+  <table>
+    <thead><tr><th>Title</th><th>Priority</th><th>Status</th></tr></thead>
+    <tbody id="tbody"></tbody>
+  </table>
+  <p role="status" id="queue-status">Loaded 2 rows</p>
+  <script>
+    const KEY = 'ops-queue-rows';
+    const DEFAULT_ROWS = [
+      { title: 'Audit EU tags', priority: 'high', status: 'open' },
+      { title: 'Refresh UK feed', priority: 'normal', status: 'open' },
+    ];
+    const params = new URLSearchParams(location.search);
+    const delayMs = Number(params.get('delay') ?? 40);
+    function load() {
+      try {
+        const raw = localStorage.getItem(KEY);
+        return raw ? JSON.parse(raw) : DEFAULT_ROWS.slice();
+      } catch { return DEFAULT_ROWS.slice(); }
+    }
+    function save(rows) { localStorage.setItem(KEY, JSON.stringify(rows)); }
+    function render() {
+      const q = document.getElementById('filter-input').value.trim().toLowerCase();
+      const prio = document.getElementById('priority-filter').value;
+      const rows = load().filter((r) =>
+        (!q || r.title.toLowerCase().includes(q)) && (prio === 'all' || r.priority === prio)
+      );
+      const tbody = document.getElementById('tbody');
+      tbody.innerHTML = rows.map((r) => `<tr><td>${r.title}</td><td>${r.priority}</td><td>${r.status}</td></tr>`).join('');
+      const st = document.getElementById('queue-status');
+      st.textContent = `Showing ${rows.length} rows (filter=${q || 'none'}, priority=${prio})`;
+      st.dataset.count = String(rows.length);
+    }
+    document.getElementById('filter-input').addEventListener('input', render);
+    document.getElementById('priority-filter').addEventListener('change', render);
+    document.getElementById('open-add').addEventListener('click', () => {
+      document.getElementById('add-panel').hidden = false;
+    });
+    document.getElementById('confirm-add').addEventListener('click', () => {
+      const title = document.getElementById('entry-title').value.trim();
+      const priority = document.getElementById('entry-priority').value;
+      if (!title) return;
+      const commit = () => {
+        const rows = load();
+        rows.push({ title, priority, status: 'queued' });
+        save(rows);
+        document.getElementById('entry-title').value = '';
+        document.getElementById('add-panel').hidden = true;
+        render();
+        document.getElementById('queue-status').dataset.saved = title;
+      };
+      if (delayMs <= 0) commit();
+      else setTimeout(commit, delayMs);
+    });
+    render();
+  </script>
+</body>
+</html>
