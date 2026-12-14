@@ -1,0 +1,450 @@
+{
+  "measuredAt": "2026-12-14T19:20:18.400Z",
+  "sha": "9661316",
+  "chromeVersion": "153.0.8010.12",
+  "nodeVersion": "v24.14.0",
+  "model": "z-ai/glm-5.3-flash",
+  "pricingPerMTok": {
+    "input": 0.075,
+    "output": 0.25,
+    "cached": 0.0375
+  },
+  "coldBatchedLlm": {
+    "dev_todomvc_local": {
+      "id": "dev_todomvc_local",
+      "split": "dev",
+      "runs": 3,
+      "passed": 3,
+      "passRate": 1,
+      "wallMs": {
+        "n": 3,
+        "p50": 934.4,
+        "p95": 1001.6,
+        "mean": 949.9,
+        "std": 53.2,
+        "min": 906.2,
+        "max": 1009.1,
+        "ci95": [
+          817.8,
+          1082
+        ]
+      },
+      "llmTimeMs": {
+        "n": 3,
+        "p50": 922.3,
+        "p95": 990.1,
+        "mean": 925.6,
+        "std": 70.4,
+        "min": 857,
+        "max": 997.6,
+        "ci95": [
+          750.8,
+          1100.4
+        ]
+      },
+      "browserTimeMs": {
+        "n": 3,
+        "p50": 10,
+        "p95": 19.9,
+        "mean": 13.6,
+        "std": 6.4,
+        "min": 9.7,
+        "max": 21,
+        "ci95": [
+          0,
+          29.6
+        ]
+      },
+      "modelCallsP50": 1,
+      "tokensInP50": 542,
+      "tokensOutP50": 149,
+      "costPerSuccessfulTaskUsd": 0.0000702,
+      "throughputTasksPerSec": 1.053,
+      "samples": [
+        {
+          "rep": 0,
+          "pass": true,
+          "tier": "llm_batched",
+          "totalWallMs": 906.2,
+          "llmTimeMs": 857,
+          "browserTimeMs": 21,
+          "modelCalls": 1,
+          "tokens": {
+            "input": 542,
+            "output": 127,
+            "cached": 448
+          },
+          "costUsd": 0.0000556,
+          "error": null
+        },
+        {
+          "rep": 1,
+          "pass": true,
+          "tier": "llm_batched",
+          "totalWallMs": 934.4,
+          "llmTimeMs": 922.3,
+          "browserTimeMs": 10,
+          "modelCalls": 1,
+          "tokens": {
+            "input": 538,
+            "output": 149,
+            "cached": 256
+          },
+          "costUsd": 0.000068,
+          "error": null
+        },
+        {
+          "rep": 2,
+          "pass": true,
+          "tier": "llm_batched",
+          "totalWallMs": 1009.1,
+          "llmTimeMs": 997.6,
+          "browserTimeMs": 9.7,
+          "modelCalls": 1,
+          "tokens": {
+            "input": 542,
+            "output": 185,
+            "cached": 0
+          },
+          "costUsd": 0.0000869,
+          "error": null
+        }
+      ]
+    },
+    "dev_invoice_form": {
+      "id": "dev_invoice_form",
+      "split": "dev",
+      "runs": 3,
+      "passed": 3,
+      "passRate": 1,
+      "wallMs": {
+        "n": 3,
+        "p50": 896,
+        "p95": 1250.2,
+        "mean": 1002.9,
+        "std": 250.8,
+        "min": 823.3,
+        "max": 1289.5,
+        "ci95": [
+          379.8,
+          1626.1
+        ]
+      },
+      "llmTimeMs": {
+        "n": 3,
+        "p50": 763.6,
+        "p95": 1106.2,
+        "mean": 863.9,
+        "std": 246.1,
+        "min": 683.9,
+        "max": 1144.3,
+        "ci95": [
+          252.7,
+          1475.2
+        ]
+      },
+      "browserTimeMs": {
+        "n": 3,
+        "p50": 131.9,
+        "p95": 133.7,
+        "mean": 132.1,
+        "std": 1.7,
+        "min": 130.6,
+        "max": 133.9,
+        "ci95": [
+          128,
+          136.3
+        ]
+      },
+      "modelCallsP50": 1,
+      "tokensInP50": 905,
+      "tokensOutP50": 107,
+      "costPerSuccessfulTaskUsd": 0.0000823,
+      "throughputTasksPerSec": 0.997,
+      "samples": [
+        {
+          "rep": 0,
+          "pass": true,
+          "tier": "llm_batched",
+          "totalWallMs": 1289.5,
+          "llmTimeMs": 1144.3,
+          "browserTimeMs": 133.9,
+          "modelCalls": 1,
+          "tokens": {
+            "input": 905,
+            "output": 107,
+            "cached": 256
+          },
+          "costUsd": 0.000085,
+          "error": null
+        },
+        {
+          "rep": 1,
+          "pass": true,
+          "tier": "llm_batched",
+          "totalWallMs": 896,
+          "llmTimeMs": 763.6,
+          "browserTimeMs": 130.6,
+          "modelCalls": 1,
+          "tokens": {
+            "input": 905,
+            "output": 107,
+            "cached": 512
+          },
+          "costUsd": 0.0000754,
+          "error": null
+        },
+        {
+          "rep": 2,
+          "pass": true,
+          "tier": "llm_batched",
+          "totalWallMs": 823.3,
+          "llmTimeMs": 683.9,
+          "browserTimeMs": 131.9,
+          "modelCalls": 1,
+          "tokens": {
+            "input": 923,
+            "output": 107,
+            "cached": 256
+          },
+          "costUsd": 0.0000864,
+          "error": null
+        }
+      ]
+    },
+    "heldout_checkout": {
+      "id": "heldout_checkout",
+      "split": "heldout",
+      "runs": 3,
+      "passed": 3,
+      "passRate": 1,
+      "wallMs": {
+        "n": 3,
+        "p50": 6664.4,
+        "p95": 6713.1,
+        "mean": 6655.6,
+        "std": 67.8,
+        "min": 6583.8,
+        "max": 6718.5,
+        "ci95": [
+          6487.2,
+          6824
+        ]
+      },
+      "llmTimeMs": {
+        "n": 3,
+        "p50": 1559.7,
+        "p95": 1607.3,
+        "mean": 1551.4,
+        "std": 65.8,
+        "min": 1481.8,
+        "max": 1612.6,
+        "ci95": [
+          1387.9,
+          1714.8
+        ]
+      },
+      "browserTimeMs": {
+        "n": 3,
+        "p50": 5096.4,
+        "p95": 5099.6,
+        "mean": 5097.3,
+        "std": 2.3,
+        "min": 5095.6,
+        "max": 5100,
+        "ci95": [
+          5091.5,
+          5103.2
+        ]
+      },
+      "modelCallsP50": 2,
+      "tokensInP50": 2228,
+      "tokensOutP50": 254,
+      "costPerSuccessfulTaskUsd": 0.000199,
+      "throughputTasksPerSec": 0.15,
+      "samples": [
+        {
+          "rep": 0,
+          "pass": true,
+          "tier": "llm_batched",
+          "totalWallMs": 6664.4,
+          "llmTimeMs": 1559.7,
+          "browserTimeMs": 5100,
+          "modelCalls": 2,
+          "tokens": {
+            "input": 2228,
+            "output": 262,
+            "cached": 512
+          },
+          "costUsd": 0.0002134,
+          "error": null
+        },
+        {
+          "rep": 1,
+          "pass": true,
+          "tier": "llm_batched",
+          "totalWallMs": 6583.8,
+          "llmTimeMs": 1481.8,
+          "browserTimeMs": 5096.4,
+          "modelCalls": 2,
+          "tokens": {
+            "input": 2265,
+            "output": 251,
+            "cached": 768
+          },
+          "costUsd": 0.0002038,
+          "error": null
+        },
+        {
+          "rep": 2,
+          "pass": true,
+          "tier": "llm_batched",
+          "totalWallMs": 6718.5,
+          "llmTimeMs": 1612.6,
+          "browserTimeMs": 5095.6,
+          "modelCalls": 2,
+          "tokens": {
+            "input": 2189,
+            "output": 254,
+            "cached": 1280
+          },
+          "costUsd": 0.0001797,
+          "error": null
+        }
+      ]
+    }
+  },
+  "compiledWorkflowReplay": {
+    "dev_todomvc_local": {
+      "id": "dev_todomvc_local",
+      "split": "dev",
+      "compile": {
+        "pass": true,
+        "compiled": true,
+        "wallMs": 720.3,
+        "modelCalls": 1,
+        "costUsd": 0.0000699
+      },
+      "replays": {
+        "runs": 15,
+        "passed": 15,
+        "zeroLlmHits": 15,
+        "wallMs": {
+          "n": 15,
+          "p50": 5.12,
+          "p95": 6.31,
+          "mean": 5.24,
+          "std": 0.79,
+          "min": 4.37,
+          "max": 7.63,
+          "ci95": [
+            4.8,
+            5.67
+          ]
+        },
+        "throughputTasksPerSec": 190.985,
+        "amortizedCostPerTaskOver1PlusNUsd": 0.00000437,
+        "amortizedCostPerTaskOver1000Usd": 7e-8
+      }
+    },
+    "dev_invoice_form": {
+      "id": "dev_invoice_form",
+      "split": "dev",
+      "compile": {
+        "pass": true,
+        "compiled": true,
+        "wallMs": 857.5,
+        "modelCalls": 1,
+        "costUsd": 0.0000877
+      },
+      "replays": {
+        "runs": 15,
+        "passed": 15,
+        "zeroLlmHits": 15,
+        "wallMs": {
+          "n": 15,
+          "p50": 126.22,
+          "p95": 127.91,
+          "mean": 126.49,
+          "std": 0.9,
+          "min": 125.17,
+          "max": 128.25,
+          "ci95": [
+            125.99,
+            126.99
+          ]
+        },
+        "throughputTasksPerSec": 7.906,
+        "amortizedCostPerTaskOver1PlusNUsd": 0.00000548,
+        "amortizedCostPerTaskOver1000Usd": 8.8e-8
+      }
+    },
+    "heldout_checkout": {
+      "id": "heldout_checkout",
+      "split": "heldout",
+      "compile": {
+        "pass": true,
+        "compiled": false,
+        "wallMs": 6607.8,
+        "modelCalls": 2,
+        "costUsd": 0.0001981
+      },
+      "replays": {
+        "runs": 0,
+        "passed": 0,
+        "zeroLlmHits": 0,
+        "wallMs": {
+          "n": 0,
+          "p50": null,
+          "p95": null,
+          "mean": null,
+          "min": null,
+          "max": null,
+          "ci95": [
+            null,
+            null
+          ]
+        },
+        "throughputTasksPerSec": 0,
+        "amortizedCostPerTaskOver1PlusNUsd": 0.00019813,
+        "amortizedCostPerTaskOver1000Usd": 1.98e-7
+      }
+    }
+  },
+  "parallelWorkflowWave": {
+    "workflowId": "dev_invoice_form",
+    "concurrency": 4,
+    "totalItems": 100,
+    "verifiedPassed": 100,
+    "passRate": 1,
+    "totalWallMs": 108.16,
+    "waveLatencyMs": {
+      "n": 25,
+      "p50": 3.96,
+      "p95": 6.34,
+      "mean": 4.33,
+      "std": 1.54,
+      "min": 2.94,
+      "max": 10.33,
+      "ci95": [
+        3.69,
+        4.96
+      ]
+    },
+    "throughputTasksPerSec": 924.546,
+    "amortizedCostPerTaskOver101Usd": 8.7e-7,
+    "amortizedCostPerTaskOver1000Usd": 8.8e-8
+  },
+  "driftSelfHealing": {
+    "healedTier": "llm_self_healed",
+    "fallbackReason": "invalid_target: Expected one element; found 0",
+    "healedPass": true,
+    "healedVersion": 3,
+    "healedWallMs": 938.4,
+    "postHealTier": "workflow_replay",
+    "postHealPass": true,
+    "postHealModelCalls": 0,
+    "postHealCostUsd": 0,
+    "postHealWallMs": 127.93
+  }
+}

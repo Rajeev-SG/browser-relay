@@ -78,6 +78,7 @@
   "exports": {
     ".": "./server/relay-server.js",
     "./sdk": "./server/sdk.js",
-    "./workflow": "./server/workflow.js"
+    "./workflow": "./server/workflow.js",
+    "./adaptive-agent": "./server/adaptive-agent.js"
   }
 }

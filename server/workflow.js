@@ -237,10 +237,19 @@ export function createWorkflowEngine({ request, sessionId = "workflow-engine" } 
       });
 
       const t0 = performance.now();
-      const batchRes = await request("POST", "/api/batch", {
-        parallel: true,
-        requests: batchRequests,
-      });
+      let batchRes;
+      try {
+        batchRes = await request("POST", "/api/batch", {
+          parallel: true,
+          requests: batchRequests,
+        });
+      } catch (err) {
+        if (err?.payload && Array.isArray(err.payload.results)) {
+          batchRes = err.payload;
+        } else {
+          throw err;
+        }
+      }
       const waveMs = performance.now() - t0;
 
       for (let idx = 0; idx < slice.length; idx++) {
