@@ -1168,14 +1168,19 @@ async function handleDownloadsClear(_req, res) {
 // the page but the relay would still execute. Only originless local clients
 // (CLI, SDK, MCP) and the connected Browser Relay extension may reach /api/*,
 // and every POST must declare a JSON body so forms cannot forge one.
-function trustedExtensionOrigin(origin) {
+// An extension Origin is trusted only when it is the connected executor's
+// runtime. While no executor is known (startup, reconnect) only reads are
+// allowed, so the extension can still probe status; automation is re-checked
+// against the executor once it has said hello.
+function trustedExtensionOrigin(origin, method = "GET") {
   if (!origin.startsWith("chrome-extension://")) return false;
   const runtimeId = executorInfo?.runtimeId;
-  return !runtimeId || origin === `chrome-extension://${runtimeId}`;
+  if (!runtimeId) return method === "GET" || method === "HEAD" || method === "OPTIONS";
+  return origin === `chrome-extension://${runtimeId}`;
 }
 function untrustedApiRequest(req) {
   const origin = req.headers.origin;
-  if (typeof origin === "string" && origin !== "" && !trustedExtensionOrigin(origin))
+  if (typeof origin === "string" && origin !== "" && !trustedExtensionOrigin(origin, req.method))
     return new ApiError(403, "untrusted_origin", "Browser pages may not call the Browser Relay API", { details: { origin } });
   const site = req.headers["sec-fetch-site"];
   if (!origin && (site === "cross-site" || site === "same-site"))
@@ -1254,6 +1259,10 @@ const server = createServer(async (req, res) => {
       try {
         await ensureExecutor();
         if (req.aborted || res.destroyed) return;
+        // Pin a browser-originated request to the executor that is connected
+        // now, not whichever extension was trusted while none was known.
+        if (typeof origin === "string" && origin !== "" && origin !== `chrome-extension://${executorInfo?.runtimeId}`)
+          throw new ApiError(403, "untrusted_origin", "Only the connected Browser Relay extension may call the automation API", { details: { origin } });
         if (executorInfo?.protocolVersion !== PROTOCOL_VERSION)
           throw new ApiError(409,'protocol_mismatch','The running Chrome extension does not advertise protocol 2. Reload the matching Browser Relay extension; restarting the daemon alone is insufficient.',{details:{requiredProtocol:PROTOCOL_VERSION,executor:executorInfo}});
         const body = req.method === "POST" ? await readBody(req, path === "/api/batch" ? MAX_BATCH_BODY_SIZE : MAX_BODY_SIZE) : {};

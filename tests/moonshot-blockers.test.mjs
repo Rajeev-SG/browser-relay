@@ -602,3 +602,23 @@ test('Re-review: assertion errors do not echo the value an expression returned',
   const src = readFileSync(new URL('../extension/automation.js', import.meta.url), 'utf8');
   assert.doesNotMatch(src, /must return true; got ' \+ \(typeof ok === 'object' \? JSON\.stringify/, 'the fused program does not echo values either');
 });
+
+test('Re-review 1: extension-origin requests are pinned to the executor that connects', async (t) => {
+  const relay = await startRelay(t);
+  const base = `http://127.0.0.1:${relay.port}`;
+  const evil = { origin: 'chrome-extension://otherextension', 'content-type': 'application/json' };
+  // No executor known yet: an extension Origin may not write at all.
+  const write = await fetch(`${base}/api/actions`, { method: 'POST', headers: evil, body: JSON.stringify({ tabId: 't_AAAAAAAAAA', actions: [{ type: 'key', key: 'Enter' }] }) });
+  assert.equal(write.status, 403);
+  // A read waits for the executor, then is checked against its runtime ID.
+  const pendingRead = fetch(`${base}/api/observe?tabId=t_AAAAAAAAAA`, { headers: { origin: evil.origin } });
+  await new Promise((r) => setTimeout(r, 100));
+  const ext = await connectExecutor(t, relay.port);
+  const read = await pendingRead;
+  assert.equal(read.status, 403);
+  assert.equal((await read.json()).code, 'untrusted_origin');
+  assert.equal(ext.calls.length, 0, 'nothing from the other extension reached the executor');
+  const own = await fetch(`${base}/api/observe?tabId=t_AAAAAAAAAA`, { headers: { origin: 'chrome-extension://fakeruntimeid' } });
+  assert.equal(own.status, 200);
+  assert.equal(ext.calls.length, 1);
+});
