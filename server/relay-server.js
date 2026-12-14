@@ -1162,10 +1162,10 @@ function trustedExtensionOrigin(origin) {
 function untrustedApiRequest(req) {
   const origin = req.headers.origin;
   if (typeof origin === "string" && origin !== "" && !trustedExtensionOrigin(origin))
-    return new ApiError(403, "forbidden_origin", "Browser pages may not call the Browser Relay API", { details: { origin } });
+    return new ApiError(403, "untrusted_origin", "Browser pages may not call the Browser Relay API", { details: { origin } });
   const site = req.headers["sec-fetch-site"];
   if (!origin && (site === "cross-site" || site === "same-site"))
-    return new ApiError(403, "forbidden_origin", "Cross-site browser requests may not call the Browser Relay API");
+    return new ApiError(403, "untrusted_origin", "Cross-site browser requests may not call the Browser Relay API");
   if (req.method === "POST" || req.method === "PUT" || req.method === "PATCH" || req.method === "DELETE") {
     const type = String(req.headers["content-type"] || "").split(";")[0].trim().toLowerCase();
     if (type !== "application/json")
@@ -1190,10 +1190,9 @@ const server = createServer(async (req, res) => {
   if (req.method === "HEAD" && path === "/") { res.writeHead(200); res.end(); return; }
   if (req.method === "GET" && path === "/") { res.writeHead(200, { "Content-Type": "text/plain" }); res.end("OK"); return; }
 
-  // CORS & Origin guard: only trusted chrome-extension:// origins may make browser requests.
+  // CORS: only the connected Browser Relay extension may make browser requests.
   const origin = req.headers.origin;
-  const isTrustedExtensionOrigin = typeof origin === "string" && origin.startsWith("chrome-extension://");
-  const secFetchSite = typeof req.headers["sec-fetch-site"] === "string" ? req.headers["sec-fetch-site"].toLowerCase() : "";
+  const isTrustedExtensionOrigin = typeof origin === "string" && trustedExtensionOrigin(origin);
   if (isTrustedExtensionOrigin) {
     res.setHeader("Access-Control-Allow-Origin", origin);
     res.setHeader("Vary", "Origin");
@@ -1237,17 +1236,7 @@ const server = createServer(async (req, res) => {
       LOG.warn("http.rejected", { method: req.method, path, code: rejection.code });
       return writeError(res, rejection);
     }
-    // Reject untrusted browser Origin or cross-site fetches before reading body or dispatching.
-    if ((typeof origin === "string" && !isTrustedExtensionOrigin) || (secFetchSite === "cross-site" && !isTrustedExtensionOrigin)) {
-      return errorResponse(res, 403, "Untrusted browser Origin", { code: "untrusted_origin" });
-    }
     if (isAutomationPath(path)) {
-      if (req.method === "POST") {
-        const contentType = String(req.headers["content-type"] || "").trim();
-        if (!/^application\/(?:[\w.+-]+\+)?json(?:\s*;|$)/i.test(contentType)) {
-          return errorResponse(res, 415, "Content-Type must be application/json", { code: "unsupported_media_type" });
-        }
-      }
       try {
         await ensureExtension();
         if (executorInfo?.protocolVersion !== PROTOCOL_VERSION)
