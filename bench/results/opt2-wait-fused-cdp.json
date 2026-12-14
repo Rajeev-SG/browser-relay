@@ -1,0 +1,4076 @@
+{
+  "measuredAt": "2026-12-14T19:06:46.352Z",
+  "command": "node bench/run-bench.mjs --builds opt2:WORKTREE --split dev --rtts 0,20,80 --runs 7 --modes protocol,parallel --concurrency 1,4,8,12 --parallel-count 24 --out opt2-wait-fused-cdp.json",
+  "platform": "darwin/arm64",
+  "nodeVersion": "v24.14.0",
+  "pinnedModel": "z-ai/glm-5.3-flash",
+  "options": {
+    "builds": [
+      "opt2:WORKTREE"
+    ],
+    "split": "dev",
+    "rtts": [
+      0,
+      20,
+      80
+    ],
+    "runs": 7,
+    "modes": [
+      "protocol",
+      "parallel"
+    ],
+    "llmRuns": 3,
+    "concurrency": [
+      1,
+      4,
+      8,
+      12
+    ],
+    "parallelCount": 24,
+    "includeLive": false,
+    "out": "opt2-wait-fused-cdp.json"
+  },
+  "protocol": {
+    "opt2": {
+      "rtt_0ms": {
+        "label": "opt2",
+        "gitRef": "WORKTREE",
+        "sha": "7aef4bb",
+        "packageVersion": "1.5.4-rg.2",
+        "chromeVersion": "153.0.8010.12",
+        "nodeVersion": "v24.14.0",
+        "rttMs": 0,
+        "memory": {
+          "start": {
+            "relayRssMb": 60.8,
+            "browserAndExtensionRssMb": 1056.4,
+            "browserProcessCount": 8,
+            "totalRssMb": 1117.2
+          },
+          "end": {
+            "relayRssMb": 71.4,
+            "browserAndExtensionRssMb": 1286.4,
+            "browserProcessCount": 8,
+            "totalRssMb": 1357.8
+          }
+        },
+        "tasks": {
+          "dev_invoice_form": {
+            "id": "dev_invoice_form",
+            "split": "dev",
+            "title": "Invoice Search Form (120ms async delay)",
+            "variants": {
+              "legacy": {
+                "cold": {
+                  "pass": true,
+                  "elapsedMs": 286.87,
+                  "error": null
+                },
+                "warmRuns": 7,
+                "warmPassed": 7,
+                "passRate": 1,
+                "latencyMs": {
+                  "n": 7,
+                  "p50": 262.31,
+                  "p95": 265.16,
+                  "mean": 258.59,
+                  "std": 8.23,
+                  "min": 244.4,
+                  "max": 265.35,
+                  "ci95": [
+                    250.97,
+                    266.2
+                  ]
+                },
+                "perCommandMs": {
+                  "n": 49,
+                  "p50": 8.06,
+                  "p95": 207.88,
+                  "mean": 36.93,
+                  "std": 70.53,
+                  "min": 1.9,
+                  "max": 208.42,
+                  "ci95": [
+                    16.78,
+                    57.08
+                  ]
+                },
+                "httpCallsP50": 7,
+                "extensionRoundTripsP50": 29,
+                "responseBytesP50": 1581,
+                "snapshotBytesP50": 820,
+                "throughputTasksPerSec": 3.867,
+                "samples": [
+                  {
+                    "rep": 0,
+                    "cold": true,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 286.87,
+                    "httpCalls": 7,
+                    "extensionRoundTrips": 29,
+                    "responseBytes": 1581,
+                    "snapshotBytes": 820,
+                    "commandLatenciesMs": [
+                      6.24,
+                      15.26,
+                      3.28,
+                      24.8,
+                      22.51,
+                      210.75,
+                      3.93
+                    ]
+                  },
+                  {
+                    "rep": 1,
+                    "cold": false,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 261.54,
+                    "httpCalls": 7,
+                    "extensionRoundTrips": 29,
+                    "responseBytes": 1581,
+                    "snapshotBytes": 820,
+                    "commandLatenciesMs": [
+                      4.96,
+                      8.06,
+                      4.91,
+                      15,
+                      17.15,
+                      207.6,
+                      3.79
+                    ]
+                  },
+                  {
+                    "rep": 2,
+                    "cold": false,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 265.35,
+                    "httpCalls": 7,
+                    "extensionRoundTrips": 29,
+                    "responseBytes": 1581,
+                    "snapshotBytes": 820,
+                    "commandLatenciesMs": [
+                      4.82,
+                      12.08,
+                      2.86,
+                      17.21,
+                      16.05,
+                      208.03,
+                      4.2
+                    ]
+                  },
+                  {
+                    "rep": 3,
+                    "cold": false,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 249.38,
+                    "httpCalls": 7,
+                    "extensionRoundTrips": 29,
+                    "responseBytes": 1581,
+                    "snapshotBytes": 820,
+                    "commandLatenciesMs": [
+                      5.4,
+                      6.75,
+                      2.1,
+                      4.18,
+                      19.68,
+                      207.52,
+                      3.68
+                    ]
+                  },
+                  {
+                    "rep": 4,
+                    "cold": false,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 262.42,
+                    "httpCalls": 7,
+                    "extensionRoundTrips": 29,
+                    "responseBytes": 1581,
+                    "snapshotBytes": 820,
+                    "commandLatenciesMs": [
+                      4.12,
+                      8.78,
+                      1.9,
+                      22.35,
+                      12.7,
+                      207.92,
+                      4.58
+                    ]
+                  },
+                  {
+                    "rep": 5,
+                    "cold": false,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 244.4,
+                    "httpCalls": 7,
+                    "extensionRoundTrips": 29,
+                    "responseBytes": 1581,
+                    "snapshotBytes": 820,
+                    "commandLatenciesMs": [
+                      4.21,
+                      8.52,
+                      3.48,
+                      5.88,
+                      10.21,
+                      208.42,
+                      3.62
+                    ]
+                  },
+                  {
+                    "rep": 6,
+                    "cold": false,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 262.31,
+                    "httpCalls": 7,
+                    "extensionRoundTrips": 29,
+                    "responseBytes": 1581,
+                    "snapshotBytes": 820,
+                    "commandLatenciesMs": [
+                      4.74,
+                      11.04,
+                      3.58,
+                      14.12,
+                      20.59,
+                      204.61,
+                      3.56
+                    ]
+                  },
+                  {
+                    "rep": 7,
+                    "cold": false,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 264.72,
+                    "httpCalls": 7,
+                    "extensionRoundTrips": 29,
+                    "responseBytes": 1581,
+                    "snapshotBytes": 820,
+                    "commandLatenciesMs": [
+                      4.38,
+                      14.05,
+                      4.54,
+                      12.21,
+                      16.92,
+                      207.83,
+                      4.69
+                    ]
+                  }
+                ]
+              },
+              "actions": {
+                "cold": {
+                  "pass": true,
+                  "elapsedMs": 153.13,
+                  "error": null
+                },
+                "warmRuns": 7,
+                "warmPassed": 7,
+                "passRate": 1,
+                "latencyMs": {
+                  "n": 7,
+                  "p50": 152.1,
+                  "p95": 154.54,
+                  "mean": 150.42,
+                  "std": 3.59,
+                  "min": 145.77,
+                  "max": 155.48,
+                  "ci95": [
+                    147.1,
+                    153.73
+                  ]
+                },
+                "perCommandMs": {
+                  "n": 14,
+                  "p50": 73.64,
+                  "p95": 148.31,
+                  "mean": 75.17,
+                  "std": 72.76,
+                  "min": 4.18,
+                  "max": 149.69,
+                  "ci95": [
+                    33.16,
+                    117.17
+                  ]
+                },
+                "httpCallsP50": 2,
+                "extensionRoundTripsP50": 1,
+                "responseBytesP50": 3306,
+                "snapshotBytesP50": 1561,
+                "throughputTasksPerSec": 6.648,
+                "samples": [
+                  {
+                    "rep": 0,
+                    "cold": true,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 153.13,
+                    "httpCalls": 2,
+                    "extensionRoundTrips": 1,
+                    "responseBytes": 3306,
+                    "snapshotBytes": 1561,
+                    "commandLatenciesMs": [
+                      7.13,
+                      145.69
+                    ]
+                  },
+                  {
+                    "rep": 1,
+                    "cold": false,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 146.15,
+                    "httpCalls": 2,
+                    "extensionRoundTrips": 1,
+                    "responseBytes": 3306,
+                    "snapshotBytes": 1561,
+                    "commandLatenciesMs": [
+                      4.85,
+                      141.24
+                    ]
+                  },
+                  {
+                    "rep": 2,
+                    "cold": false,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 152.16,
+                    "httpCalls": 2,
+                    "extensionRoundTrips": 1,
+                    "responseBytes": 3306,
+                    "snapshotBytes": 1561,
+                    "commandLatenciesMs": [
+                      6.03,
+                      146.03
+                    ]
+                  },
+                  {
+                    "rep": 3,
+                    "cold": false,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 152.33,
+                    "httpCalls": 2,
+                    "extensionRoundTrips": 1,
+                    "responseBytes": 3306,
+                    "snapshotBytes": 1561,
+                    "commandLatenciesMs": [
+                      5.22,
+                      147.05
+                    ]
+                  },
+                  {
+                    "rep": 4,
+                    "cold": false,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 148.94,
+                    "httpCalls": 2,
+                    "extensionRoundTrips": 1,
+                    "responseBytes": 3306,
+                    "snapshotBytes": 1561,
+                    "commandLatenciesMs": [
+                      5.18,
+                      143.68
+                    ]
+                  },
+                  {
+                    "rep": 5,
+                    "cold": false,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 155.48,
+                    "httpCalls": 2,
+                    "extensionRoundTrips": 1,
+                    "responseBytes": 3306,
+                    "snapshotBytes": 1561,
+                    "commandLatenciesMs": [
+                      5.66,
+                      149.69
+                    ]
+                  },
+                  {
+                    "rep": 6,
+                    "cold": false,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 152.1,
+                    "httpCalls": 2,
+                    "extensionRoundTrips": 1,
+                    "responseBytes": 3306,
+                    "snapshotBytes": 1561,
+                    "commandLatenciesMs": [
+                      4.46,
+                      147.56
+                    ]
+                  },
+                  {
+                    "rep": 7,
+                    "cold": false,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 145.77,
+                    "httpCalls": 2,
+                    "extensionRoundTrips": 1,
+                    "responseBytes": 3306,
+                    "snapshotBytes": 1561,
+                    "commandLatenciesMs": [
+                      4.18,
+                      141.49
+                    ]
+                  }
+                ]
+              },
+              "playwright-direct": {
+                "cold": {
+                  "pass": true,
+                  "elapsedMs": 291.46,
+                  "error": null
+                },
+                "warmRuns": 7,
+                "warmPassed": 7,
+                "passRate": 1,
+                "latencyMs": {
+                  "n": 7,
+                  "p50": 286.95,
+                  "p95": 292.13,
+                  "mean": 284.87,
+                  "std": 8.05,
+                  "min": 269.47,
+                  "max": 292.62,
+                  "ci95": [
+                    277.43,
+                    292.31
+                  ]
+                },
+                "perCommandMs": {
+                  "n": 0,
+                  "p50": null,
+                  "p95": null,
+                  "mean": null,
+                  "min": null,
+                  "max": null,
+                  "ci95": [
+                    null,
+                    null
+                  ]
+                },
+                "httpCallsP50": 0,
+                "extensionRoundTripsP50": 0,
+                "responseBytesP50": 0,
+                "snapshotBytesP50": 0,
+                "throughputTasksPerSec": 3.51,
+                "samples": [
+                  {
+                    "rep": 0,
+                    "cold": true,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 291.46,
+                    "httpCalls": 0,
+                    "extensionRoundTrips": 0,
+                    "responseBytes": 0,
+                    "snapshotBytes": 0,
+                    "commandLatenciesMs": []
+                  },
+                  {
+                    "rep": 1,
+                    "cold": false,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 286.95,
+                    "httpCalls": 0,
+                    "extensionRoundTrips": 0,
+                    "responseBytes": 0,
+                    "snapshotBytes": 0,
+                    "commandLatenciesMs": []
+                  },
+                  {
+                    "rep": 2,
+                    "cold": false,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 291,
+                    "httpCalls": 0,
+                    "extensionRoundTrips": 0,
+                    "responseBytes": 0,
+                    "snapshotBytes": 0,
+                    "commandLatenciesMs": []
+                  },
+                  {
+                    "rep": 3,
+                    "cold": false,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 292.62,
+                    "httpCalls": 0,
+                    "extensionRoundTrips": 0,
+                    "responseBytes": 0,
+                    "snapshotBytes": 0,
+                    "commandLatenciesMs": []
+                  },
+                  {
+                    "rep": 4,
+                    "cold": false,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 285.86,
+                    "httpCalls": 0,
+                    "extensionRoundTrips": 0,
+                    "responseBytes": 0,
+                    "snapshotBytes": 0,
+                    "commandLatenciesMs": []
+                  },
+                  {
+                    "rep": 5,
+                    "cold": false,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 269.47,
+                    "httpCalls": 0,
+                    "extensionRoundTrips": 0,
+                    "responseBytes": 0,
+                    "snapshotBytes": 0,
+                    "commandLatenciesMs": []
+                  },
+                  {
+                    "rep": 6,
+                    "cold": false,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 288.94,
+                    "httpCalls": 0,
+                    "extensionRoundTrips": 0,
+                    "responseBytes": 0,
+                    "snapshotBytes": 0,
+                    "commandLatenciesMs": []
+                  },
+                  {
+                    "rep": 7,
+                    "cold": false,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 279.24,
+                    "httpCalls": 0,
+                    "extensionRoundTrips": 0,
+                    "responseBytes": 0,
+                    "snapshotBytes": 0,
+                    "commandLatenciesMs": []
+                  }
+                ]
+              }
+            }
+          },
+          "dev_todomvc_local": {
+            "id": "dev_todomvc_local",
+            "split": "dev",
+            "title": "TodoMVC Local (microbench semantics)",
+            "variants": {
+              "legacy": {
+                "cold": {
+                  "pass": true,
+                  "elapsedMs": 161.95,
+                  "error": null
+                },
+                "warmRuns": 7,
+                "warmPassed": 7,
+                "passRate": 1,
+                "latencyMs": {
+                  "n": 7,
+                  "p50": 161.69,
+                  "p95": 165.18,
+                  "mean": 157.9,
+                  "std": 9.07,
+                  "min": 144.44,
+                  "max": 165.22,
+                  "ci95": [
+                    149.52,
+                    166.29
+                  ]
+                },
+                "perCommandMs": {
+                  "n": 49,
+                  "p50": 8.23,
+                  "p95": 104.66,
+                  "mean": 22.55,
+                  "std": 34.32,
+                  "min": 2.21,
+                  "max": 104.85,
+                  "ci95": [
+                    12.74,
+                    32.35
+                  ]
+                },
+                "httpCallsP50": 7,
+                "extensionRoundTripsP50": 29,
+                "responseBytesP50": 1049,
+                "snapshotBytesP50": 344,
+                "throughputTasksPerSec": 6.333,
+                "samples": [
+                  {
+                    "rep": 0,
+                    "cold": true,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 161.95,
+                    "httpCalls": 7,
+                    "extensionRoundTrips": 29,
+                    "responseBytes": 1049,
+                    "snapshotBytes": 344,
+                    "commandLatenciesMs": [
+                      4.74,
+                      9.76,
+                      5.18,
+                      16.65,
+                      17.69,
+                      104.96,
+                      2.85
+                    ]
+                  },
+                  {
+                    "rep": 1,
+                    "cold": false,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 161.13,
+                    "httpCalls": 7,
+                    "extensionRoundTrips": 29,
+                    "responseBytes": 1049,
+                    "snapshotBytes": 344,
+                    "commandLatenciesMs": [
+                      3.52,
+                      8.23,
+                      7.73,
+                      18.01,
+                      16.55,
+                      104.74,
+                      2.28
+                    ]
+                  },
+                  {
+                    "rep": 2,
+                    "cold": false,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 162.55,
+                    "httpCalls": 7,
+                    "extensionRoundTrips": 29,
+                    "responseBytes": 1049,
+                    "snapshotBytes": 344,
+                    "commandLatenciesMs": [
+                      3.45,
+                      6.83,
+                      8.57,
+                      18.18,
+                      18.22,
+                      104.6,
+                      2.63
+                    ]
+                  },
+                  {
+                    "rep": 3,
+                    "cold": false,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 144.44,
+                    "httpCalls": 7,
+                    "extensionRoundTrips": 29,
+                    "responseBytes": 1049,
+                    "snapshotBytes": 344,
+                    "commandLatenciesMs": [
+                      2.56,
+                      5.9,
+                      4.96,
+                      8.33,
+                      15.99,
+                      104.42,
+                      2.21
+                    ]
+                  },
+                  {
+                    "rep": 4,
+                    "cold": false,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 161.69,
+                    "httpCalls": 7,
+                    "extensionRoundTrips": 29,
+                    "responseBytes": 1049,
+                    "snapshotBytes": 344,
+                    "commandLatenciesMs": [
+                      3.73,
+                      8.52,
+                      11.39,
+                      12.89,
+                      17.95,
+                      104.59,
+                      2.58
+                    ]
+                  },
+                  {
+                    "rep": 5,
+                    "cold": false,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 165.22,
+                    "httpCalls": 7,
+                    "extensionRoundTrips": 29,
+                    "responseBytes": 1049,
+                    "snapshotBytes": 344,
+                    "commandLatenciesMs": [
+                      3.41,
+                      7.26,
+                      7.9,
+                      19.72,
+                      19.57,
+                      104.7,
+                      2.59
+                    ]
+                  },
+                  {
+                    "rep": 6,
+                    "cold": false,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 145.22,
+                    "httpCalls": 7,
+                    "extensionRoundTrips": 29,
+                    "responseBytes": 1049,
+                    "snapshotBytes": 344,
+                    "commandLatenciesMs": [
+                      3.04,
+                      5.5,
+                      5.13,
+                      10.8,
+                      13.33,
+                      104.85,
+                      2.51
+                    ]
+                  },
+                  {
+                    "rep": 7,
+                    "cold": false,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 165.07,
+                    "httpCalls": 7,
+                    "extensionRoundTrips": 29,
+                    "responseBytes": 1049,
+                    "snapshotBytes": 344,
+                    "commandLatenciesMs": [
+                      3.32,
+                      7.35,
+                      7.08,
+                      19.03,
+                      21.49,
+                      104.2,
+                      2.53
+                    ]
+                  }
+                ]
+              },
+              "actions": {
+                "cold": {
+                  "pass": true,
+                  "elapsedMs": 38.99,
+                  "error": null
+                },
+                "warmRuns": 7,
+                "warmPassed": 7,
+                "passRate": 1,
+                "latencyMs": {
+                  "n": 7,
+                  "p50": 27.52,
+                  "p95": 39.89,
+                  "mean": 29.94,
+                  "std": 6.43,
+                  "min": 24.14,
+                  "max": 41.34,
+                  "ci95": [
+                    24,
+                    35.89
+                  ]
+                },
+                "perCommandMs": {
+                  "n": 14,
+                  "p50": 12.34,
+                  "p95": 35.74,
+                  "mean": 14.95,
+                  "std": 13.76,
+                  "min": 2.12,
+                  "max": 38.96,
+                  "ci95": [
+                    7.01,
+                    22.9
+                  ]
+                },
+                "httpCallsP50": 2,
+                "extensionRoundTripsP50": 1,
+                "responseBytesP50": 2672,
+                "snapshotBytesP50": 1048,
+                "throughputTasksPerSec": 33.399,
+                "samples": [
+                  {
+                    "rep": 0,
+                    "cold": true,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 38.99,
+                    "httpCalls": 2,
+                    "extensionRoundTrips": 1,
+                    "responseBytes": 2673,
+                    "snapshotBytes": 1048,
+                    "commandLatenciesMs": [
+                      2.85,
+                      36.02
+                    ]
+                  },
+                  {
+                    "rep": 1,
+                    "cold": false,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 28.06,
+                    "httpCalls": 2,
+                    "extensionRoundTrips": 1,
+                    "responseBytes": 2672,
+                    "snapshotBytes": 1048,
+                    "commandLatenciesMs": [
+                      2.31,
+                      25.72
+                    ]
+                  },
+                  {
+                    "rep": 2,
+                    "cold": false,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 41.34,
+                    "httpCalls": 2,
+                    "extensionRoundTrips": 1,
+                    "responseBytes": 2673,
+                    "snapshotBytes": 1048,
+                    "commandLatenciesMs": [
+                      2.34,
+                      38.96
+                    ]
+                  },
+                  {
+                    "rep": 3,
+                    "cold": false,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 36.51,
+                    "httpCalls": 2,
+                    "extensionRoundTrips": 1,
+                    "responseBytes": 2673,
+                    "snapshotBytes": 1048,
+                    "commandLatenciesMs": [
+                      2.47,
+                      34.01
+                    ]
+                  },
+                  {
+                    "rep": 4,
+                    "cold": false,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 24.14,
+                    "httpCalls": 2,
+                    "extensionRoundTrips": 1,
+                    "responseBytes": 2672,
+                    "snapshotBytes": 1048,
+                    "commandLatenciesMs": [
+                      2.17,
+                      21.93
+                    ]
+                  },
+                  {
+                    "rep": 5,
+                    "cold": false,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 27.52,
+                    "httpCalls": 2,
+                    "extensionRoundTrips": 1,
+                    "responseBytes": 2672,
+                    "snapshotBytes": 1048,
+                    "commandLatenciesMs": [
+                      2.74,
+                      24.74
+                    ]
+                  },
+                  {
+                    "rep": 6,
+                    "cold": false,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 26.62,
+                    "httpCalls": 2,
+                    "extensionRoundTrips": 1,
+                    "responseBytes": 2672,
+                    "snapshotBytes": 1048,
+                    "commandLatenciesMs": [
+                      2.44,
+                      24.14
+                    ]
+                  },
+                  {
+                    "rep": 7,
+                    "cold": false,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 25.4,
+                    "httpCalls": 2,
+                    "extensionRoundTrips": 1,
+                    "responseBytes": 2672,
+                    "snapshotBytes": 1048,
+                    "commandLatenciesMs": [
+                      2.12,
+                      23.25
+                    ]
+                  }
+                ]
+              },
+              "playwright-direct": {
+                "cold": {
+                  "pass": true,
+                  "elapsedMs": 112.96,
+                  "error": null
+                },
+                "warmRuns": 7,
+                "warmPassed": 7,
+                "passRate": 1,
+                "latencyMs": {
+                  "n": 7,
+                  "p50": 113.98,
+                  "p95": 133.2,
+                  "mean": 118.94,
+                  "std": 9.36,
+                  "min": 111.31,
+                  "max": 134.53,
+                  "ci95": [
+                    110.28,
+                    127.6
+                  ]
+                },
+                "perCommandMs": {
+                  "n": 0,
+                  "p50": null,
+                  "p95": null,
+                  "mean": null,
+                  "min": null,
+                  "max": null,
+                  "ci95": [
+                    null,
+                    null
+                  ]
+                },
+                "httpCallsP50": 0,
+                "extensionRoundTripsP50": 0,
+                "responseBytesP50": 0,
+                "snapshotBytesP50": 0,
+                "throughputTasksPerSec": 8.408,
+                "samples": [
+                  {
+                    "rep": 0,
+                    "cold": true,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 112.96,
+                    "httpCalls": 0,
+                    "extensionRoundTrips": 0,
+                    "responseBytes": 0,
+                    "snapshotBytes": 0,
+                    "commandLatenciesMs": []
+                  },
+                  {
+                    "rep": 1,
+                    "cold": false,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 130.09,
+                    "httpCalls": 0,
+                    "extensionRoundTrips": 0,
+                    "responseBytes": 0,
+                    "snapshotBytes": 0,
+                    "commandLatenciesMs": []
+                  },
+                  {
+                    "rep": 2,
+                    "cold": false,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 111.31,
+                    "httpCalls": 0,
+                    "extensionRoundTrips": 0,
+                    "responseBytes": 0,
+                    "snapshotBytes": 0,
+                    "commandLatenciesMs": []
+                  },
+                  {
+                    "rep": 3,
+                    "cold": false,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 113.98,
+                    "httpCalls": 0,
+                    "extensionRoundTrips": 0,
+                    "responseBytes": 0,
+                    "snapshotBytes": 0,
+                    "commandLatenciesMs": []
+                  },
+                  {
+                    "rep": 4,
+                    "cold": false,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 113.82,
+                    "httpCalls": 0,
+                    "extensionRoundTrips": 0,
+                    "responseBytes": 0,
+                    "snapshotBytes": 0,
+                    "commandLatenciesMs": []
+                  },
+                  {
+                    "rep": 5,
+                    "cold": false,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 134.53,
+                    "httpCalls": 0,
+                    "extensionRoundTrips": 0,
+                    "responseBytes": 0,
+                    "snapshotBytes": 0,
+                    "commandLatenciesMs": []
+                  },
+                  {
+                    "rep": 6,
+                    "cold": false,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 112.38,
+                    "httpCalls": 0,
+                    "extensionRoundTrips": 0,
+                    "responseBytes": 0,
+                    "snapshotBytes": 0,
+                    "commandLatenciesMs": []
+                  },
+                  {
+                    "rep": 7,
+                    "cold": false,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 116.47,
+                    "httpCalls": 0,
+                    "extensionRoundTrips": 0,
+                    "responseBytes": 0,
+                    "snapshotBytes": 0,
+                    "commandLatenciesMs": []
+                  }
+                ]
+              }
+            }
+          },
+          "dev_table_queue": {
+            "id": "dev_table_queue",
+            "split": "dev",
+            "title": "Operations Queue Add + Filter (40ms async commit)",
+            "variants": {
+              "legacy": {
+                "cold": {
+                  "pass": true,
+                  "elapsedMs": 164.66,
+                  "error": null
+                },
+                "warmRuns": 7,
+                "warmPassed": 7,
+                "passRate": 1,
+                "latencyMs": {
+                  "n": 7,
+                  "p50": 149.58,
+                  "p95": 166.22,
+                  "mean": 154.06,
+                  "std": 8.12,
+                  "min": 147.43,
+                  "max": 166.95,
+                  "ci95": [
+                    146.55,
+                    161.56
+                  ]
+                },
+                "perCommandMs": {
+                  "n": 63,
+                  "p50": 4.18,
+                  "p95": 104.53,
+                  "mean": 17.11,
+                  "std": 31.8,
+                  "min": 0.92,
+                  "max": 109.1,
+                  "ci95": [
+                    9.17,
+                    25.04
+                  ]
+                },
+                "httpCallsP50": 9,
+                "extensionRoundTripsP50": 35,
+                "responseBytesP50": 1343,
+                "snapshotBytesP50": 519,
+                "throughputTasksPerSec": 6.491,
+                "samples": [
+                  {
+                    "rep": 0,
+                    "cold": true,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 164.66,
+                    "httpCalls": 9,
+                    "extensionRoundTrips": 35,
+                    "responseBytes": 1343,
+                    "snapshotBytes": 519,
+                    "commandLatenciesMs": [
+                      4.77,
+                      18.57,
+                      5.8,
+                      1.03,
+                      23.25,
+                      102.79,
+                      4.88,
+                      1.25,
+                      2.14
+                    ]
+                  },
+                  {
+                    "rep": 1,
+                    "cold": false,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 149.58,
+                    "httpCalls": 9,
+                    "extensionRoundTrips": 35,
+                    "responseBytes": 1343,
+                    "snapshotBytes": 519,
+                    "commandLatenciesMs": [
+                      3.33,
+                      17.78,
+                      3.79,
+                      1.07,
+                      12.79,
+                      102.91,
+                      4.54,
+                      1.14,
+                      2.15
+                    ]
+                  },
+                  {
+                    "rep": 2,
+                    "cold": false,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 147.43,
+                    "httpCalls": 9,
+                    "extensionRoundTrips": 35,
+                    "responseBytes": 1343,
+                    "snapshotBytes": 519,
+                    "commandLatenciesMs": [
+                      3.63,
+                      18.76,
+                      4.11,
+                      1.05,
+                      9.14,
+                      103.22,
+                      4.45,
+                      0.98,
+                      1.99
+                    ]
+                  },
+                  {
+                    "rep": 3,
+                    "cold": false,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 148.92,
+                    "httpCalls": 9,
+                    "extensionRoundTrips": 35,
+                    "responseBytes": 1343,
+                    "snapshotBytes": 519,
+                    "commandLatenciesMs": [
+                      3.3,
+                      18.29,
+                      3.33,
+                      0.92,
+                      11.26,
+                      104.57,
+                      4.2,
+                      1,
+                      1.95
+                    ]
+                  },
+                  {
+                    "rep": 4,
+                    "cold": false,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 166.95,
+                    "httpCalls": 9,
+                    "extensionRoundTrips": 35,
+                    "responseBytes": 1343,
+                    "snapshotBytes": 519,
+                    "commandLatenciesMs": [
+                      3.79,
+                      16.85,
+                      3.86,
+                      1.11,
+                      11.7,
+                      109.1,
+                      16.71,
+                      1.48,
+                      2.23
+                    ]
+                  },
+                  {
+                    "rep": 5,
+                    "cold": false,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 151.89,
+                    "httpCalls": 9,
+                    "extensionRoundTrips": 35,
+                    "responseBytes": 1343,
+                    "snapshotBytes": 519,
+                    "commandLatenciesMs": [
+                      4.18,
+                      19.06,
+                      4.37,
+                      1.07,
+                      9.72,
+                      104.66,
+                      5.48,
+                      1.18,
+                      2.09
+                    ]
+                  },
+                  {
+                    "rep": 6,
+                    "cold": false,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 149.1,
+                    "httpCalls": 9,
+                    "extensionRoundTrips": 35,
+                    "responseBytes": 1343,
+                    "snapshotBytes": 519,
+                    "commandLatenciesMs": [
+                      3.91,
+                      19.96,
+                      4.42,
+                      1.04,
+                      8.16,
+                      104.17,
+                      4.45,
+                      1.05,
+                      1.84
+                    ]
+                  },
+                  {
+                    "rep": 7,
+                    "cold": false,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 164.52,
+                    "httpCalls": 9,
+                    "extensionRoundTrips": 35,
+                    "responseBytes": 1343,
+                    "snapshotBytes": 519,
+                    "commandLatenciesMs": [
+                      4.3,
+                      21.62,
+                      3.91,
+                      1.06,
+                      20.8,
+                      104.64,
+                      4.91,
+                      1.14,
+                      2.05
+                    ]
+                  }
+                ]
+              },
+              "actions": {
+                "cold": {
+                  "pass": true,
+                  "elapsedMs": 80.45,
+                  "error": null
+                },
+                "warmRuns": 7,
+                "warmPassed": 7,
+                "passRate": 1,
+                "latencyMs": {
+                  "n": 7,
+                  "p50": 65.54,
+                  "p95": 69.07,
+                  "mean": 66.08,
+                  "std": 2.44,
+                  "min": 61.99,
+                  "max": 69.41,
+                  "ci95": [
+                    63.82,
+                    68.34
+                  ]
+                },
+                "perCommandMs": {
+                  "n": 14,
+                  "p50": 31.57,
+                  "p95": 63.67,
+                  "mean": 33.02,
+                  "std": 29.47,
+                  "min": 3.97,
+                  "max": 64.23,
+                  "ci95": [
+                    16,
+                    50.03
+                  ]
+                },
+                "httpCallsP50": 2,
+                "extensionRoundTripsP50": 1,
+                "responseBytesP50": 4396,
+                "snapshotBytesP50": 2520,
+                "throughputTasksPerSec": 15.133,
+                "samples": [
+                  {
+                    "rep": 0,
+                    "cold": true,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 80.45,
+                    "httpCalls": 2,
+                    "extensionRoundTrips": 1,
+                    "responseBytes": 4396,
+                    "snapshotBytes": 2520,
+                    "commandLatenciesMs": [
+                      5.32,
+                      75.02
+                    ]
+                  },
+                  {
+                    "rep": 1,
+                    "cold": false,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 61.99,
+                    "httpCalls": 2,
+                    "extensionRoundTrips": 1,
+                    "responseBytes": 4396,
+                    "snapshotBytes": 2520,
+                    "commandLatenciesMs": [
+                      3.97,
+                      57.99
+                    ]
+                  },
+                  {
+                    "rep": 2,
+                    "cold": false,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 67.09,
+                    "httpCalls": 2,
+                    "extensionRoundTrips": 1,
+                    "responseBytes": 4396,
+                    "snapshotBytes": 2520,
+                    "commandLatenciesMs": [
+                      4.91,
+                      62.13
+                    ]
+                  },
+                  {
+                    "rep": 3,
+                    "cold": false,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 65.29,
+                    "httpCalls": 2,
+                    "extensionRoundTrips": 1,
+                    "responseBytes": 4396,
+                    "snapshotBytes": 2520,
+                    "commandLatenciesMs": [
+                      4.67,
+                      60.56
+                    ]
+                  },
+                  {
+                    "rep": 4,
+                    "cold": false,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 65.54,
+                    "httpCalls": 2,
+                    "extensionRoundTrips": 1,
+                    "responseBytes": 4396,
+                    "snapshotBytes": 2520,
+                    "commandLatenciesMs": [
+                      4.15,
+                      61.34
+                    ]
+                  },
+                  {
+                    "rep": 5,
+                    "cold": false,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 69.41,
+                    "httpCalls": 2,
+                    "extensionRoundTrips": 1,
+                    "responseBytes": 4396,
+                    "snapshotBytes": 2520,
+                    "commandLatenciesMs": [
+                      5.14,
+                      64.23
+                    ]
+                  },
+                  {
+                    "rep": 6,
+                    "cold": false,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 68.27,
+                    "httpCalls": 2,
+                    "extensionRoundTrips": 1,
+                    "responseBytes": 4396,
+                    "snapshotBytes": 2520,
+                    "commandLatenciesMs": [
+                      4.84,
+                      63.37
+                    ]
+                  },
+                  {
+                    "rep": 7,
+                    "cold": false,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 64.97,
+                    "httpCalls": 2,
+                    "extensionRoundTrips": 1,
+                    "responseBytes": 4396,
+                    "snapshotBytes": 2520,
+                    "commandLatenciesMs": [
+                      4.87,
+                      60.06
+                    ]
+                  }
+                ]
+              },
+              "playwright-direct": {
+                "cold": {
+                  "pass": true,
+                  "elapsedMs": 154.19,
+                  "error": null
+                },
+                "warmRuns": 7,
+                "warmPassed": 7,
+                "passRate": 1,
+                "latencyMs": {
+                  "n": 7,
+                  "p50": 170.53,
+                  "p95": 173.93,
+                  "mean": 165.99,
+                  "std": 7.97,
+                  "min": 156.31,
+                  "max": 174.12,
+                  "ci95": [
+                    158.62,
+                    173.36
+                  ]
+                },
+                "perCommandMs": {
+                  "n": 0,
+                  "p50": null,
+                  "p95": null,
+                  "mean": null,
+                  "min": null,
+                  "max": null,
+                  "ci95": [
+                    null,
+                    null
+                  ]
+                },
+                "httpCallsP50": 0,
+                "extensionRoundTripsP50": 0,
+                "responseBytesP50": 0,
+                "snapshotBytesP50": 0,
+                "throughputTasksPerSec": 6.025,
+                "samples": [
+                  {
+                    "rep": 0,
+                    "cold": true,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 154.19,
+                    "httpCalls": 0,
+                    "extensionRoundTrips": 0,
+                    "responseBytes": 0,
+                    "snapshotBytes": 0,
+                    "commandLatenciesMs": []
+                  },
+                  {
+                    "rep": 1,
+                    "cold": false,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 158.66,
+                    "httpCalls": 0,
+                    "extensionRoundTrips": 0,
+                    "responseBytes": 0,
+                    "snapshotBytes": 0,
+                    "commandLatenciesMs": []
+                  },
+                  {
+                    "rep": 2,
+                    "cold": false,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 173.48,
+                    "httpCalls": 0,
+                    "extensionRoundTrips": 0,
+                    "responseBytes": 0,
+                    "snapshotBytes": 0,
+                    "commandLatenciesMs": []
+                  },
+                  {
+                    "rep": 3,
+                    "cold": false,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 174.12,
+                    "httpCalls": 0,
+                    "extensionRoundTrips": 0,
+                    "responseBytes": 0,
+                    "snapshotBytes": 0,
+                    "commandLatenciesMs": []
+                  },
+                  {
+                    "rep": 4,
+                    "cold": false,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 170.96,
+                    "httpCalls": 0,
+                    "extensionRoundTrips": 0,
+                    "responseBytes": 0,
+                    "snapshotBytes": 0,
+                    "commandLatenciesMs": []
+                  },
+                  {
+                    "rep": 5,
+                    "cold": false,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 157.86,
+                    "httpCalls": 0,
+                    "extensionRoundTrips": 0,
+                    "responseBytes": 0,
+                    "snapshotBytes": 0,
+                    "commandLatenciesMs": []
+                  },
+                  {
+                    "rep": 6,
+                    "cold": false,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 156.31,
+                    "httpCalls": 0,
+                    "extensionRoundTrips": 0,
+                    "responseBytes": 0,
+                    "snapshotBytes": 0,
+                    "commandLatenciesMs": []
+                  },
+                  {
+                    "rep": 7,
+                    "cold": false,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 170.53,
+                    "httpCalls": 0,
+                    "extensionRoundTrips": 0,
+                    "responseBytes": 0,
+                    "snapshotBytes": 0,
+                    "commandLatenciesMs": []
+                  }
+                ]
+              }
+            }
+          }
+        }
+      },
+      "rtt_20ms": {
+        "label": "opt2",
+        "gitRef": "WORKTREE",
+        "sha": "7aef4bb",
+        "packageVersion": "1.5.4-rg.2",
+        "chromeVersion": "153.0.8010.12",
+        "nodeVersion": "v24.14.0",
+        "rttMs": 20,
+        "memory": {
+          "start": {
+            "relayRssMb": 60.9,
+            "browserAndExtensionRssMb": 1055.6,
+            "browserProcessCount": 8,
+            "totalRssMb": 1116.5
+          },
+          "end": {
+            "relayRssMb": 68.3,
+            "browserAndExtensionRssMb": 1259.5,
+            "browserProcessCount": 8,
+            "totalRssMb": 1327.8
+          }
+        },
+        "tasks": {
+          "dev_invoice_form": {
+            "id": "dev_invoice_form",
+            "split": "dev",
+            "title": "Invoice Search Form (120ms async delay)",
+            "variants": {
+              "legacy": {
+                "cold": {
+                  "pass": true,
+                  "elapsedMs": 862.34,
+                  "error": null
+                },
+                "warmRuns": 7,
+                "warmPassed": 7,
+                "passRate": 1,
+                "latencyMs": {
+                  "n": 7,
+                  "p50": 846.13,
+                  "p95": 866.56,
+                  "mean": 848.77,
+                  "std": 11.54,
+                  "min": 839.53,
+                  "max": 872.93,
+                  "ci95": [
+                    838.09,
+                    859.45
+                  ]
+                },
+                "perCommandMs": {
+                  "n": 49,
+                  "p50": 147.44,
+                  "p95": 188.46,
+                  "mean": 121.24,
+                  "std": 58.27,
+                  "min": 25.64,
+                  "max": 204,
+                  "ci95": [
+                    104.59,
+                    137.89
+                  ]
+                },
+                "httpCallsP50": 7,
+                "extensionRoundTripsP50": 28,
+                "responseBytesP50": 1581,
+                "snapshotBytesP50": 820,
+                "throughputTasksPerSec": 1.178,
+                "samples": [
+                  {
+                    "rep": 0,
+                    "cold": true,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 862.34,
+                    "httpCalls": 7,
+                    "extensionRoundTrips": 29,
+                    "responseBytes": 1581,
+                    "snapshotBytes": 820,
+                    "commandLatenciesMs": [
+                      77.31,
+                      141.94,
+                      27.35,
+                      204.49,
+                      180.87,
+                      151.38,
+                      78.89
+                    ]
+                  },
+                  {
+                    "rep": 1,
+                    "cold": false,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 839.53,
+                    "httpCalls": 7,
+                    "extensionRoundTrips": 28,
+                    "responseBytes": 1581,
+                    "snapshotBytes": 820,
+                    "commandLatenciesMs": [
+                      75.62,
+                      145.63,
+                      26.04,
+                      178.76,
+                      191.53,
+                      152.1,
+                      69.74
+                    ]
+                  },
+                  {
+                    "rep": 2,
+                    "cold": false,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 842.06,
+                    "httpCalls": 7,
+                    "extensionRoundTrips": 28,
+                    "responseBytes": 1581,
+                    "snapshotBytes": 820,
+                    "commandLatenciesMs": [
+                      72.62,
+                      146.93,
+                      27.45,
+                      188.54,
+                      176.44,
+                      152.87,
+                      77.12
+                    ]
+                  },
+                  {
+                    "rep": 3,
+                    "cold": false,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 848.66,
+                    "httpCalls": 7,
+                    "extensionRoundTrips": 28,
+                    "responseBytes": 1581,
+                    "snapshotBytes": 820,
+                    "commandLatenciesMs": [
+                      74.57,
+                      145.46,
+                      27.09,
+                      183.68,
+                      188.33,
+                      153.06,
+                      76.38
+                    ]
+                  },
+                  {
+                    "rep": 4,
+                    "cold": false,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 846.13,
+                    "httpCalls": 7,
+                    "extensionRoundTrips": 28,
+                    "responseBytes": 1581,
+                    "snapshotBytes": 820,
+                    "commandLatenciesMs": [
+                      72.19,
+                      150.86,
+                      26.13,
+                      186.53,
+                      179.93,
+                      153.73,
+                      76.65
+                    ]
+                  },
+                  {
+                    "rep": 5,
+                    "cold": false,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 840.4,
+                    "httpCalls": 7,
+                    "extensionRoundTrips": 28,
+                    "responseBytes": 1581,
+                    "snapshotBytes": 820,
+                    "commandLatenciesMs": [
+                      74.43,
+                      149.88,
+                      26.86,
+                      181.32,
+                      181.19,
+                      151.85,
+                      74.8
+                    ]
+                  },
+                  {
+                    "rep": 6,
+                    "cold": false,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 872.93,
+                    "httpCalls": 7,
+                    "extensionRoundTrips": 28,
+                    "responseBytes": 1581,
+                    "snapshotBytes": 820,
+                    "commandLatenciesMs": [
+                      76.45,
+                      147.44,
+                      26.11,
+                      182.26,
+                      204,
+                      155.17,
+                      81.41
+                    ]
+                  },
+                  {
+                    "rep": 7,
+                    "cold": false,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 851.69,
+                    "httpCalls": 7,
+                    "extensionRoundTrips": 28,
+                    "responseBytes": 1581,
+                    "snapshotBytes": 820,
+                    "commandLatenciesMs": [
+                      72.01,
+                      150.15,
+                      25.64,
+                      182.58,
+                      187.78,
+                      155.47,
+                      77.98
+                    ]
+                  }
+                ]
+              },
+              "actions": {
+                "cold": {
+                  "pass": true,
+                  "elapsedMs": 197.42,
+                  "error": null
+                },
+                "warmRuns": 7,
+                "warmPassed": 7,
+                "passRate": 1,
+                "latencyMs": {
+                  "n": 7,
+                  "p50": 185.64,
+                  "p95": 191.35,
+                  "mean": 187.02,
+                  "std": 2.93,
+                  "min": 184.5,
+                  "max": 191.72,
+                  "ci95": [
+                    184.31,
+                    189.72
+                  ]
+                },
+                "perCommandMs": {
+                  "n": 14,
+                  "p50": 93.14,
+                  "p95": 161.89,
+                  "mean": 93.48,
+                  "std": 68.57,
+                  "min": 25.59,
+                  "max": 162.7,
+                  "ci95": [
+                    53.89,
+                    133.06
+                  ]
+                },
+                "httpCallsP50": 2,
+                "extensionRoundTripsP50": 1,
+                "responseBytesP50": 3307,
+                "snapshotBytesP50": 1561,
+                "throughputTasksPerSec": 5.347,
+                "samples": [
+                  {
+                    "rep": 0,
+                    "cold": true,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 197.42,
+                    "httpCalls": 2,
+                    "extensionRoundTrips": 1,
+                    "responseBytes": 3307,
+                    "snapshotBytes": 1561,
+                    "commandLatenciesMs": [
+                      31.4,
+                      165.92
+                    ]
+                  },
+                  {
+                    "rep": 1,
+                    "cold": false,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 190.48,
+                    "httpCalls": 2,
+                    "extensionRoundTrips": 1,
+                    "responseBytes": 3307,
+                    "snapshotBytes": 1561,
+                    "commandLatenciesMs": [
+                      28.94,
+                      161.45
+                    ]
+                  },
+                  {
+                    "rep": 2,
+                    "cold": false,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 184.64,
+                    "httpCalls": 2,
+                    "extensionRoundTrips": 1,
+                    "responseBytes": 3307,
+                    "snapshotBytes": 1561,
+                    "commandLatenciesMs": [
+                      26.78,
+                      157.81
+                    ]
+                  },
+                  {
+                    "rep": 3,
+                    "cold": false,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 185.64,
+                    "httpCalls": 2,
+                    "extensionRoundTrips": 1,
+                    "responseBytes": 3307,
+                    "snapshotBytes": 1561,
+                    "commandLatenciesMs": [
+                      26.52,
+                      159.07
+                    ]
+                  },
+                  {
+                    "rep": 4,
+                    "cold": false,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 191.72,
+                    "httpCalls": 2,
+                    "extensionRoundTrips": 1,
+                    "responseBytes": 3307,
+                    "snapshotBytes": 1561,
+                    "commandLatenciesMs": [
+                      28.96,
+                      162.7
+                    ]
+                  },
+                  {
+                    "rep": 5,
+                    "cold": false,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 184.5,
+                    "httpCalls": 2,
+                    "extensionRoundTrips": 1,
+                    "responseBytes": 3307,
+                    "snapshotBytes": 1561,
+                    "commandLatenciesMs": [
+                      25.59,
+                      158.86
+                    ]
+                  },
+                  {
+                    "rep": 6,
+                    "cold": false,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 185.18,
+                    "httpCalls": 2,
+                    "extensionRoundTrips": 1,
+                    "responseBytes": 3307,
+                    "snapshotBytes": 1561,
+                    "commandLatenciesMs": [
+                      27.79,
+                      157.32
+                    ]
+                  },
+                  {
+                    "rep": 7,
+                    "cold": false,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 186.97,
+                    "httpCalls": 2,
+                    "extensionRoundTrips": 1,
+                    "responseBytes": 3307,
+                    "snapshotBytes": 1561,
+                    "commandLatenciesMs": [
+                      27.33,
+                      159.57
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          "dev_todomvc_local": {
+            "id": "dev_todomvc_local",
+            "split": "dev",
+            "title": "TodoMVC Local (microbench semantics)",
+            "variants": {
+              "legacy": {
+                "cold": {
+                  "pass": true,
+                  "elapsedMs": 742.93,
+                  "error": null
+                },
+                "warmRuns": 7,
+                "warmPassed": 7,
+                "passRate": 1,
+                "latencyMs": {
+                  "n": 7,
+                  "p50": 743.55,
+                  "p95": 786.7,
+                  "mean": 753.65,
+                  "std": 21.73,
+                  "min": 734.59,
+                  "max": 798.06,
+                  "ci95": [
+                    733.56,
+                    773.75
+                  ]
+                },
+                "perCommandMs": {
+                  "n": 49,
+                  "p50": 97.58,
+                  "p95": 196.64,
+                  "mean": 107.65,
+                  "std": 56.95,
+                  "min": 24.51,
+                  "max": 202.54,
+                  "ci95": [
+                    91.38,
+                    123.92
+                  ]
+                },
+                "httpCallsP50": 7,
+                "extensionRoundTripsP50": 28,
+                "responseBytesP50": 1048,
+                "snapshotBytesP50": 344,
+                "throughputTasksPerSec": 1.327,
+                "samples": [
+                  {
+                    "rep": 0,
+                    "cold": true,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 742.93,
+                    "httpCalls": 7,
+                    "extensionRoundTrips": 28,
+                    "responseBytes": 1048,
+                    "snapshotBytes": 344,
+                    "commandLatenciesMs": [
+                      70.5,
+                      95.37,
+                      102.69,
+                      183.47,
+                      183.81,
+                      27.54,
+                      79.4
+                    ]
+                  },
+                  {
+                    "rep": 1,
+                    "cold": false,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 798.06,
+                    "httpCalls": 7,
+                    "extensionRoundTrips": 28,
+                    "responseBytes": 1048,
+                    "snapshotBytes": 344,
+                    "commandLatenciesMs": [
+                      70.09,
+                      120.88,
+                      100.02,
+                      193.99,
+                      202.54,
+                      28.98,
+                      81.43
+                    ]
+                  },
+                  {
+                    "rep": 2,
+                    "cold": false,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 739,
+                    "httpCalls": 7,
+                    "extensionRoundTrips": 28,
+                    "responseBytes": 1048,
+                    "snapshotBytes": 344,
+                    "commandLatenciesMs": [
+                      72.53,
+                      98,
+                      95.64,
+                      185.69,
+                      182.97,
+                      28.31,
+                      75.76
+                    ]
+                  },
+                  {
+                    "rep": 3,
+                    "cold": false,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 760.18,
+                    "httpCalls": 7,
+                    "extensionRoundTrips": 28,
+                    "responseBytes": 1048,
+                    "snapshotBytes": 344,
+                    "commandLatenciesMs": [
+                      72.55,
+                      99.01,
+                      101.66,
+                      198.41,
+                      181.57,
+                      27.65,
+                      79.27
+                    ]
+                  },
+                  {
+                    "rep": 4,
+                    "cold": false,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 743.55,
+                    "httpCalls": 7,
+                    "extensionRoundTrips": 28,
+                    "responseBytes": 1048,
+                    "snapshotBytes": 344,
+                    "commandLatenciesMs": [
+                      72.15,
+                      97.58,
+                      99.29,
+                      183.82,
+                      185.8,
+                      27.79,
+                      77.06
+                    ]
+                  },
+                  {
+                    "rep": 5,
+                    "cold": false,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 734.59,
+                    "httpCalls": 7,
+                    "extensionRoundTrips": 28,
+                    "responseBytes": 1048,
+                    "snapshotBytes": 344,
+                    "commandLatenciesMs": [
+                      73.21,
+                      94.87,
+                      98.43,
+                      181.25,
+                      186.32,
+                      24.72,
+                      75.72
+                    ]
+                  },
+                  {
+                    "rep": 6,
+                    "cold": false,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 757.59,
+                    "httpCalls": 7,
+                    "extensionRoundTrips": 28,
+                    "responseBytes": 1048,
+                    "snapshotBytes": 344,
+                    "commandLatenciesMs": [
+                      70.95,
+                      94.99,
+                      100.27,
+                      189.96,
+                      202.24,
+                      26.32,
+                      72.8
+                    ]
+                  },
+                  {
+                    "rep": 7,
+                    "cold": false,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 742.6,
+                    "httpCalls": 7,
+                    "extensionRoundTrips": 28,
+                    "responseBytes": 1048,
+                    "snapshotBytes": 344,
+                    "commandLatenciesMs": [
+                      69.18,
+                      98.36,
+                      101.38,
+                      182.73,
+                      186.72,
+                      24.51,
+                      79.67
+                    ]
+                  }
+                ]
+              },
+              "actions": {
+                "cold": {
+                  "pass": true,
+                  "elapsedMs": 65.05,
+                  "error": null
+                },
+                "warmRuns": 7,
+                "warmPassed": 7,
+                "passRate": 1,
+                "latencyMs": {
+                  "n": 7,
+                  "p50": 68.7,
+                  "p95": 71.54,
+                  "mean": 69.08,
+                  "std": 1.74,
+                  "min": 66.93,
+                  "max": 71.72,
+                  "ci95": [
+                    67.47,
+                    70.69
+                  ]
+                },
+                "perCommandMs": {
+                  "n": 14,
+                  "p50": 33.78,
+                  "p95": 46.81,
+                  "mean": 34.53,
+                  "std": 10.83,
+                  "min": 23.4,
+                  "max": 47.5,
+                  "ci95": [
+                    28.27,
+                    40.78
+                  ]
+                },
+                "httpCallsP50": 2,
+                "extensionRoundTripsP50": 1,
+                "responseBytesP50": 2673,
+                "snapshotBytesP50": 1048,
+                "throughputTasksPerSec": 14.476,
+                "samples": [
+                  {
+                    "rep": 0,
+                    "cold": true,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 65.05,
+                    "httpCalls": 2,
+                    "extensionRoundTrips": 1,
+                    "responseBytes": 2673,
+                    "snapshotBytes": 1048,
+                    "commandLatenciesMs": [
+                      24.86,
+                      40.13
+                    ]
+                  },
+                  {
+                    "rep": 1,
+                    "cold": false,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 68.41,
+                    "httpCalls": 2,
+                    "extensionRoundTrips": 1,
+                    "responseBytes": 2673,
+                    "snapshotBytes": 1048,
+                    "commandLatenciesMs": [
+                      23.4,
+                      44.97
+                    ]
+                  },
+                  {
+                    "rep": 2,
+                    "cold": false,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 66.93,
+                    "httpCalls": 2,
+                    "extensionRoundTrips": 1,
+                    "responseBytes": 2673,
+                    "snapshotBytes": 1048,
+                    "commandLatenciesMs": [
+                      24.6,
+                      42.3
+                    ]
+                  },
+                  {
+                    "rep": 3,
+                    "cold": false,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 68.7,
+                    "httpCalls": 2,
+                    "extensionRoundTrips": 1,
+                    "responseBytes": 2673,
+                    "snapshotBytes": 1048,
+                    "commandLatenciesMs": [
+                      24.83,
+                      43.85
+                    ]
+                  },
+                  {
+                    "rep": 4,
+                    "cold": false,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 68.9,
+                    "httpCalls": 2,
+                    "extensionRoundTrips": 1,
+                    "responseBytes": 2673,
+                    "snapshotBytes": 1048,
+                    "commandLatenciesMs": [
+                      23.42,
+                      45.46
+                    ]
+                  },
+                  {
+                    "rep": 5,
+                    "cold": false,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 67.76,
+                    "httpCalls": 2,
+                    "extensionRoundTrips": 1,
+                    "responseBytes": 2673,
+                    "snapshotBytes": 1048,
+                    "commandLatenciesMs": [
+                      24.04,
+                      43.7
+                    ]
+                  },
+                  {
+                    "rep": 6,
+                    "cold": false,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 71.13,
+                    "httpCalls": 2,
+                    "extensionRoundTrips": 1,
+                    "responseBytes": 2673,
+                    "snapshotBytes": 1048,
+                    "commandLatenciesMs": [
+                      23.61,
+                      47.5
+                    ]
+                  },
+                  {
+                    "rep": 7,
+                    "cold": false,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 71.72,
+                    "httpCalls": 2,
+                    "extensionRoundTrips": 1,
+                    "responseBytes": 2673,
+                    "snapshotBytes": 1048,
+                    "commandLatenciesMs": [
+                      25.26,
+                      46.44
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          "dev_table_queue": {
+            "id": "dev_table_queue",
+            "split": "dev",
+            "title": "Operations Queue Add + Filter (40ms async commit)",
+            "variants": {
+              "legacy": {
+                "cold": {
+                  "pass": true,
+                  "elapsedMs": 1057.14,
+                  "error": null
+                },
+                "warmRuns": 7,
+                "warmPassed": 7,
+                "passRate": 1,
+                "latencyMs": {
+                  "n": 7,
+                  "p50": 1025.91,
+                  "p95": 1036.61,
+                  "mean": 1021.81,
+                  "std": 13,
+                  "min": 1005.24,
+                  "max": 1039.14,
+                  "ci95": [
+                    1009.78,
+                    1033.83
+                  ]
+                },
+                "perCommandMs": {
+                  "n": 63,
+                  "p50": 145.79,
+                  "p95": 191.68,
+                  "mean": 113.52,
+                  "std": 61.35,
+                  "min": 23.92,
+                  "max": 201.25,
+                  "ci95": [
+                    98.22,
+                    128.83
+                  ]
+                },
+                "httpCallsP50": 9,
+                "extensionRoundTripsP50": 35,
+                "responseBytesP50": 1343,
+                "snapshotBytesP50": 519,
+                "throughputTasksPerSec": 0.979,
+                "samples": [
+                  {
+                    "rep": 0,
+                    "cold": true,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 1057.14,
+                    "httpCalls": 9,
+                    "extensionRoundTrips": 35,
+                    "responseBytes": 1343,
+                    "snapshotBytes": 519,
+                    "commandLatenciesMs": [
+                      71.55,
+                      192.84,
+                      152.17,
+                      26.31,
+                      197.86,
+                      156.24,
+                      157.32,
+                      26.19,
+                      76.42
+                    ]
+                  },
+                  {
+                    "rep": 1,
+                    "cold": false,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 1030.05,
+                    "httpCalls": 9,
+                    "extensionRoundTrips": 35,
+                    "responseBytes": 1343,
+                    "snapshotBytes": 519,
+                    "commandLatenciesMs": [
+                      72.64,
+                      195.53,
+                      152.95,
+                      25.23,
+                      183.66,
+                      154.09,
+                      148.43,
+                      25.15,
+                      72.22
+                    ]
+                  },
+                  {
+                    "rep": 2,
+                    "cold": false,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 1005.24,
+                    "httpCalls": 9,
+                    "extensionRoundTrips": 35,
+                    "responseBytes": 1343,
+                    "snapshotBytes": 519,
+                    "commandLatenciesMs": [
+                      72.87,
+                      174.87,
+                      145.6,
+                      23.92,
+                      182.44,
+                      152.66,
+                      150.41,
+                      26.9,
+                      75.47
+                    ]
+                  },
+                  {
+                    "rep": 3,
+                    "cold": false,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 1025.91,
+                    "httpCalls": 9,
+                    "extensionRoundTrips": 35,
+                    "responseBytes": 1343,
+                    "snapshotBytes": 519,
+                    "commandLatenciesMs": [
+                      69.44,
+                      181.99,
+                      150.64,
+                      25.66,
+                      191.91,
+                      155.4,
+                      151.09,
+                      24.27,
+                      75.42
+                    ]
+                  },
+                  {
+                    "rep": 4,
+                    "cold": false,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 1030.7,
+                    "httpCalls": 9,
+                    "extensionRoundTrips": 35,
+                    "responseBytes": 1343,
+                    "snapshotBytes": 519,
+                    "commandLatenciesMs": [
+                      69.36,
+                      182.48,
+                      154.84,
+                      25.54,
+                      201.25,
+                      152.67,
+                      147.6,
+                      24.54,
+                      72.34
+                    ]
+                  },
+                  {
+                    "rep": 5,
+                    "cold": false,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 1006.75,
+                    "httpCalls": 9,
+                    "extensionRoundTrips": 35,
+                    "responseBytes": 1343,
+                    "snapshotBytes": 519,
+                    "commandLatenciesMs": [
+                      71.4,
+                      180.51,
+                      143.61,
+                      26.43,
+                      181.23,
+                      150.51,
+                      145.72,
+                      28.17,
+                      79.09
+                    ]
+                  },
+                  {
+                    "rep": 6,
+                    "cold": false,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 1039.14,
+                    "httpCalls": 9,
+                    "extensionRoundTrips": 35,
+                    "responseBytes": 1343,
+                    "snapshotBytes": 519,
+                    "commandLatenciesMs": [
+                      71.11,
+                      195.5,
+                      149.98,
+                      26.69,
+                      189.61,
+                      152.99,
+                      149.07,
+                      27.22,
+                      76.86
+                    ]
+                  },
+                  {
+                    "rep": 7,
+                    "cold": false,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 1014.85,
+                    "httpCalls": 9,
+                    "extensionRoundTrips": 35,
+                    "responseBytes": 1343,
+                    "snapshotBytes": 519,
+                    "commandLatenciesMs": [
+                      71.72,
+                      179.62,
+                      145.79,
+                      24.9,
+                      182.29,
+                      155.08,
+                      150.24,
+                      26.17,
+                      78.94
+                    ]
+                  }
+                ]
+              },
+              "actions": {
+                "cold": {
+                  "pass": true,
+                  "elapsedMs": 114.69,
+                  "error": null
+                },
+                "warmRuns": 7,
+                "warmPassed": 7,
+                "passRate": 1,
+                "latencyMs": {
+                  "n": 7,
+                  "p50": 105.91,
+                  "p95": 111.75,
+                  "mean": 106.31,
+                  "std": 3.79,
+                  "min": 101.26,
+                  "max": 112.93,
+                  "ci95": [
+                    102.8,
+                    109.82
+                  ]
+                },
+                "perCommandMs": {
+                  "n": 14,
+                  "p50": 52.39,
+                  "p95": 83.06,
+                  "mean": 53.14,
+                  "std": 27.88,
+                  "min": 25.1,
+                  "max": 84.12,
+                  "ci95": [
+                    37.04,
+                    69.23
+                  ]
+                },
+                "httpCallsP50": 2,
+                "extensionRoundTripsP50": 1,
+                "responseBytesP50": 4397,
+                "snapshotBytesP50": 2520,
+                "throughputTasksPerSec": 9.406,
+                "samples": [
+                  {
+                    "rep": 0,
+                    "cold": true,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 114.69,
+                    "httpCalls": 2,
+                    "extensionRoundTrips": 1,
+                    "responseBytes": 4397,
+                    "snapshotBytes": 2520,
+                    "commandLatenciesMs": [
+                      28.61,
+                      86.01
+                    ]
+                  },
+                  {
+                    "rep": 1,
+                    "cold": false,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 103.85,
+                    "httpCalls": 2,
+                    "extensionRoundTrips": 1,
+                    "responseBytes": 4397,
+                    "snapshotBytes": 2520,
+                    "commandLatenciesMs": [
+                      26.03,
+                      77.77
+                    ]
+                  },
+                  {
+                    "rep": 2,
+                    "cold": false,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 109,
+                    "httpCalls": 2,
+                    "extensionRoundTrips": 1,
+                    "responseBytes": 4397,
+                    "snapshotBytes": 2520,
+                    "commandLatenciesMs": [
+                      26.46,
+                      82.49
+                    ]
+                  },
+                  {
+                    "rep": 3,
+                    "cold": false,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 112.93,
+                    "httpCalls": 2,
+                    "extensionRoundTrips": 1,
+                    "responseBytes": 4397,
+                    "snapshotBytes": 2520,
+                    "commandLatenciesMs": [
+                      28.78,
+                      84.12
+                    ]
+                  },
+                  {
+                    "rep": 4,
+                    "cold": false,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 105.91,
+                    "httpCalls": 2,
+                    "extensionRoundTrips": 1,
+                    "responseBytes": 4397,
+                    "snapshotBytes": 2520,
+                    "commandLatenciesMs": [
+                      27.47,
+                      78.41
+                    ]
+                  },
+                  {
+                    "rep": 5,
+                    "cold": false,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 106.75,
+                    "httpCalls": 2,
+                    "extensionRoundTrips": 1,
+                    "responseBytes": 4397,
+                    "snapshotBytes": 2520,
+                    "commandLatenciesMs": [
+                      25.36,
+                      81.35
+                    ]
+                  },
+                  {
+                    "rep": 6,
+                    "cold": false,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 101.26,
+                    "httpCalls": 2,
+                    "extensionRoundTrips": 1,
+                    "responseBytes": 4397,
+                    "snapshotBytes": 2520,
+                    "commandLatenciesMs": [
+                      25.24,
+                      75.99
+                    ]
+                  },
+                  {
+                    "rep": 7,
+                    "cold": false,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 104.47,
+                    "httpCalls": 2,
+                    "extensionRoundTrips": 1,
+                    "responseBytes": 4397,
+                    "snapshotBytes": 2520,
+                    "commandLatenciesMs": [
+                      25.1,
+                      79.32
+                    ]
+                  }
+                ]
+              }
+            }
+          }
+        }
+      },
+      "rtt_80ms": {
+        "label": "opt2",
+        "gitRef": "WORKTREE",
+        "sha": "7aef4bb",
+        "packageVersion": "1.5.4-rg.2",
+        "chromeVersion": "153.0.8010.12",
+        "nodeVersion": "v24.14.0",
+        "rttMs": 80,
+        "memory": {
+          "start": {
+            "relayRssMb": 61,
+            "browserAndExtensionRssMb": 1056.4,
+            "browserProcessCount": 8,
+            "totalRssMb": 1117.4
+          },
+          "end": {
+            "relayRssMb": 67.8,
+            "browserAndExtensionRssMb": 1192.8,
+            "browserProcessCount": 8,
+            "totalRssMb": 1260.6
+          }
+        },
+        "tasks": {
+          "dev_invoice_form": {
+            "id": "dev_invoice_form",
+            "split": "dev",
+            "title": "Invoice Search Form (120ms async delay)",
+            "variants": {
+              "legacy": {
+                "cold": {
+                  "pass": true,
+                  "elapsedMs": 2636.76,
+                  "error": null
+                },
+                "warmRuns": 7,
+                "warmPassed": 7,
+                "passRate": 1,
+                "latencyMs": {
+                  "n": 7,
+                  "p50": 2615.97,
+                  "p95": 2652.52,
+                  "mean": 2616.44,
+                  "std": 24.89,
+                  "min": 2592.65,
+                  "max": 2660.41,
+                  "ci95": [
+                    2593.42,
+                    2639.46
+                  ]
+                },
+                "perCommandMs": {
+                  "n": 49,
+                  "p50": 273.9,
+                  "p95": 617.22,
+                  "mean": 373.76,
+                  "std": 192.96,
+                  "min": 84.36,
+                  "max": 626.62,
+                  "ci95": [
+                    318.63,
+                    428.9
+                  ]
+                },
+                "httpCallsP50": 7,
+                "extensionRoundTripsP50": 28,
+                "responseBytesP50": 1581,
+                "snapshotBytesP50": 820,
+                "throughputTasksPerSec": 0.382,
+                "samples": [
+                  {
+                    "rep": 0,
+                    "cold": true,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 2636.76,
+                    "httpCalls": 7,
+                    "extensionRoundTrips": 29,
+                    "responseBytes": 1581,
+                    "snapshotBytes": 820,
+                    "commandLatenciesMs": [
+                      254.12,
+                      520.37,
+                      89.53,
+                      615.65,
+                      618.3,
+                      279.09,
+                      259.6
+                    ]
+                  },
+                  {
+                    "rep": 1,
+                    "cold": false,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 2615.97,
+                    "httpCalls": 7,
+                    "extensionRoundTrips": 28,
+                    "responseBytes": 1581,
+                    "snapshotBytes": 820,
+                    "commandLatenciesMs": [
+                      255.07,
+                      516.47,
+                      88.04,
+                      607.25,
+                      619.1,
+                      271.84,
+                      258.09
+                    ]
+                  },
+                  {
+                    "rep": 2,
+                    "cold": false,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 2620.8,
+                    "httpCalls": 7,
+                    "extensionRoundTrips": 28,
+                    "responseBytes": 1581,
+                    "snapshotBytes": 820,
+                    "commandLatenciesMs": [
+                      253.74,
+                      511.21,
+                      88.01,
+                      617.57,
+                      616.69,
+                      273.9,
+                      259.58
+                    ]
+                  },
+                  {
+                    "rep": 3,
+                    "cold": false,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 2634.12,
+                    "httpCalls": 7,
+                    "extensionRoundTrips": 28,
+                    "responseBytes": 1581,
+                    "snapshotBytes": 820,
+                    "commandLatenciesMs": [
+                      252.54,
+                      517.99,
+                      87.47,
+                      626.62,
+                      615.45,
+                      275.82,
+                      258.14
+                    ]
+                  },
+                  {
+                    "rep": 4,
+                    "cold": false,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 2660.41,
+                    "httpCalls": 7,
+                    "extensionRoundTrips": 28,
+                    "responseBytes": 1581,
+                    "snapshotBytes": 820,
+                    "commandLatenciesMs": [
+                      254.99,
+                      588.59,
+                      84.36,
+                      605.07,
+                      595.37,
+                      274.77,
+                      257.18
+                    ]
+                  },
+                  {
+                    "rep": 5,
+                    "cold": false,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 2598.2,
+                    "httpCalls": 7,
+                    "extensionRoundTrips": 28,
+                    "responseBytes": 1581,
+                    "snapshotBytes": 820,
+                    "commandLatenciesMs": [
+                      252.87,
+                      517.86,
+                      86.06,
+                      608.62,
+                      603.89,
+                      273.02,
+                      255.79
+                    ]
+                  },
+                  {
+                    "rep": 6,
+                    "cold": false,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 2592.65,
+                    "httpCalls": 7,
+                    "extensionRoundTrips": 28,
+                    "responseBytes": 1581,
+                    "snapshotBytes": 820,
+                    "commandLatenciesMs": [
+                      253.59,
+                      521.25,
+                      85.6,
+                      600,
+                      605.06,
+                      272.29,
+                      254.79
+                    ]
+                  },
+                  {
+                    "rep": 7,
+                    "cold": false,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 2592.94,
+                    "httpCalls": 7,
+                    "extensionRoundTrips": 28,
+                    "responseBytes": 1581,
+                    "snapshotBytes": 820,
+                    "commandLatenciesMs": [
+                      256.73,
+                      514.98,
+                      87,
+                      604.27,
+                      601.12,
+                      274.38,
+                      254.39
+                    ]
+                  }
+                ]
+              },
+              "actions": {
+                "cold": {
+                  "pass": true,
+                  "elapsedMs": 313.41,
+                  "error": null
+                },
+                "warmRuns": 7,
+                "warmPassed": 7,
+                "passRate": 1,
+                "latencyMs": {
+                  "n": 7,
+                  "p50": 308.81,
+                  "p95": 313.76,
+                  "mean": 310.36,
+                  "std": 2.76,
+                  "min": 307.25,
+                  "max": 314.13,
+                  "ci95": [
+                    307.8,
+                    312.91
+                  ]
+                },
+                "perCommandMs": {
+                  "n": 14,
+                  "p50": 154.38,
+                  "p95": 225,
+                  "mean": 155.15,
+                  "std": 69.84,
+                  "min": 85.73,
+                  "max": 225.54,
+                  "ci95": [
+                    114.83,
+                    195.47
+                  ]
+                },
+                "httpCallsP50": 2,
+                "extensionRoundTripsP50": 1,
+                "responseBytesP50": 3307,
+                "snapshotBytesP50": 1561,
+                "throughputTasksPerSec": 3.222,
+                "samples": [
+                  {
+                    "rep": 0,
+                    "cold": true,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 313.41,
+                    "httpCalls": 2,
+                    "extensionRoundTrips": 1,
+                    "responseBytes": 3307,
+                    "snapshotBytes": 1561,
+                    "commandLatenciesMs": [
+                      93.07,
+                      220.28
+                    ]
+                  },
+                  {
+                    "rep": 1,
+                    "cold": false,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 312.62,
+                    "httpCalls": 2,
+                    "extensionRoundTrips": 1,
+                    "responseBytes": 3307,
+                    "snapshotBytes": 1561,
+                    "commandLatenciesMs": [
+                      88.89,
+                      223.67
+                    ]
+                  },
+                  {
+                    "rep": 2,
+                    "cold": false,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 314.13,
+                    "httpCalls": 2,
+                    "extensionRoundTrips": 1,
+                    "responseBytes": 3307,
+                    "snapshotBytes": 1561,
+                    "commandLatenciesMs": [
+                      88.51,
+                      225.54
+                    ]
+                  },
+                  {
+                    "rep": 3,
+                    "cold": false,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 312.88,
+                    "httpCalls": 2,
+                    "extensionRoundTrips": 1,
+                    "responseBytes": 3307,
+                    "snapshotBytes": 1561,
+                    "commandLatenciesMs": [
+                      88.1,
+                      224.71
+                    ]
+                  },
+                  {
+                    "rep": 4,
+                    "cold": false,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 307.99,
+                    "httpCalls": 2,
+                    "extensionRoundTrips": 1,
+                    "responseBytes": 3307,
+                    "snapshotBytes": 1561,
+                    "commandLatenciesMs": [
+                      88.08,
+                      219.86
+                    ]
+                  },
+                  {
+                    "rep": 5,
+                    "cold": false,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 307.25,
+                    "httpCalls": 2,
+                    "extensionRoundTrips": 1,
+                    "responseBytes": 3307,
+                    "snapshotBytes": 1561,
+                    "commandLatenciesMs": [
+                      85.73,
+                      221.46
+                    ]
+                  },
+                  {
+                    "rep": 6,
+                    "cold": false,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 308.81,
+                    "httpCalls": 2,
+                    "extensionRoundTrips": 1,
+                    "responseBytes": 3307,
+                    "snapshotBytes": 1561,
+                    "commandLatenciesMs": [
+                      87.74,
+                      221.01
+                    ]
+                  },
+                  {
+                    "rep": 7,
+                    "cold": false,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 308.81,
+                    "httpCalls": 2,
+                    "extensionRoundTrips": 1,
+                    "responseBytes": 3307,
+                    "snapshotBytes": 1561,
+                    "commandLatenciesMs": [
+                      87.98,
+                      220.77
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          "dev_todomvc_local": {
+            "id": "dev_todomvc_local",
+            "split": "dev",
+            "title": "TodoMVC Local (microbench semantics)",
+            "variants": {
+              "legacy": {
+                "cold": {
+                  "pass": true,
+                  "elapsedMs": 2493.58,
+                  "error": null
+                },
+                "warmRuns": 7,
+                "warmPassed": 7,
+                "passRate": 1,
+                "latencyMs": {
+                  "n": 7,
+                  "p50": 2513.91,
+                  "p95": 2530.88,
+                  "mean": 2512.13,
+                  "std": 14.16,
+                  "min": 2491.91,
+                  "max": 2536.16,
+                  "ci95": [
+                    2499.04,
+                    2525.23
+                  ]
+                },
+                "perCommandMs": {
+                  "n": 49,
+                  "p50": 343.41,
+                  "p95": 615.88,
+                  "mean": 358.86,
+                  "std": 180.01,
+                  "min": 84,
+                  "max": 618.62,
+                  "ci95": [
+                    307.43,
+                    410.29
+                  ]
+                },
+                "httpCallsP50": 7,
+                "extensionRoundTripsP50": 28,
+                "responseBytesP50": 1048,
+                "snapshotBytesP50": 344,
+                "throughputTasksPerSec": 0.398,
+                "samples": [
+                  {
+                    "rep": 0,
+                    "cold": true,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 2493.58,
+                    "httpCalls": 7,
+                    "extensionRoundTrips": 28,
+                    "responseBytes": 1048,
+                    "snapshotBytes": 344,
+                    "commandLatenciesMs": [
+                      254.97,
+                      344.85,
+                      341.76,
+                      611.4,
+                      599.8,
+                      85.19,
+                      255.53
+                    ]
+                  },
+                  {
+                    "rep": 1,
+                    "cold": false,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 2491.91,
+                    "httpCalls": 7,
+                    "extensionRoundTrips": 28,
+                    "responseBytes": 1048,
+                    "snapshotBytes": 344,
+                    "commandLatenciesMs": [
+                      252.1,
+                      341.68,
+                      341.61,
+                      615.37,
+                      602.24,
+                      84,
+                      254.84
+                    ]
+                  },
+                  {
+                    "rep": 2,
+                    "cold": false,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 2500.23,
+                    "httpCalls": 7,
+                    "extensionRoundTrips": 28,
+                    "responseBytes": 1048,
+                    "snapshotBytes": 344,
+                    "commandLatenciesMs": [
+                      251.9,
+                      344.02,
+                      346.44,
+                      608.88,
+                      601.57,
+                      87.16,
+                      260.16
+                    ]
+                  },
+                  {
+                    "rep": 3,
+                    "cold": false,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 2515.96,
+                    "httpCalls": 7,
+                    "extensionRoundTrips": 28,
+                    "responseBytes": 1048,
+                    "snapshotBytes": 344,
+                    "commandLatenciesMs": [
+                      256.38,
+                      346.86,
+                      344.63,
+                      611.63,
+                      609.21,
+                      87.16,
+                      259.98
+                    ]
+                  },
+                  {
+                    "rep": 4,
+                    "cold": false,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 2518.56,
+                    "httpCalls": 7,
+                    "extensionRoundTrips": 28,
+                    "responseBytes": 1048,
+                    "snapshotBytes": 344,
+                    "commandLatenciesMs": [
+                      254.99,
+                      344.4,
+                      345.22,
+                      609.83,
+                      616.01,
+                      88.65,
+                      259.35
+                    ]
+                  },
+                  {
+                    "rep": 5,
+                    "cold": false,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 2508.19,
+                    "httpCalls": 7,
+                    "extensionRoundTrips": 28,
+                    "responseBytes": 1048,
+                    "snapshotBytes": 344,
+                    "commandLatenciesMs": [
+                      252.05,
+                      343.41,
+                      347.96,
+                      605.87,
+                      608.63,
+                      89.83,
+                      260.35
+                    ]
+                  },
+                  {
+                    "rep": 6,
+                    "cold": false,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 2536.16,
+                    "httpCalls": 7,
+                    "extensionRoundTrips": 28,
+                    "responseBytes": 1048,
+                    "snapshotBytes": 344,
+                    "commandLatenciesMs": [
+                      254.17,
+                      347.67,
+                      350.64,
+                      618.62,
+                      615.69,
+                      88.11,
+                      261.17
+                    ]
+                  },
+                  {
+                    "rep": 7,
+                    "cold": false,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 2513.91,
+                    "httpCalls": 7,
+                    "extensionRoundTrips": 28,
+                    "responseBytes": 1048,
+                    "snapshotBytes": 344,
+                    "commandLatenciesMs": [
+                      250.22,
+                      341.7,
+                      347.72,
+                      616.98,
+                      611.65,
+                      88.15,
+                      257.38
+                    ]
+                  }
+                ]
+              },
+              "actions": {
+                "cold": {
+                  "pass": true,
+                  "elapsedMs": 200.08,
+                  "error": null
+                },
+                "warmRuns": 7,
+                "warmPassed": 7,
+                "passRate": 1,
+                "latencyMs": {
+                  "n": 7,
+                  "p50": 197.8,
+                  "p95": 201.75,
+                  "mean": 193.31,
+                  "std": 7.96,
+                  "min": 184.03,
+                  "max": 202.51,
+                  "ci95": [
+                    185.95,
+                    200.67
+                  ]
+                },
+                "perCommandMs": {
+                  "n": 14,
+                  "p50": 92.9,
+                  "p95": 115.22,
+                  "mean": 96.64,
+                  "std": 12.58,
+                  "min": 84.35,
+                  "max": 116.7,
+                  "ci95": [
+                    89.38,
+                    103.91
+                  ]
+                },
+                "httpCallsP50": 2,
+                "extensionRoundTripsP50": 1,
+                "responseBytesP50": 2673,
+                "snapshotBytesP50": 1048,
+                "throughputTasksPerSec": 5.173,
+                "samples": [
+                  {
+                    "rep": 0,
+                    "cold": true,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 200.08,
+                    "httpCalls": 2,
+                    "extensionRoundTrips": 1,
+                    "responseBytes": 2674,
+                    "snapshotBytes": 1048,
+                    "commandLatenciesMs": [
+                      83.22,
+                      116.84
+                    ]
+                  },
+                  {
+                    "rep": 1,
+                    "cold": false,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 184.66,
+                    "httpCalls": 2,
+                    "extensionRoundTrips": 1,
+                    "responseBytes": 2673,
+                    "snapshotBytes": 1048,
+                    "commandLatenciesMs": [
+                      84.35,
+                      100.29
+                    ]
+                  },
+                  {
+                    "rep": 2,
+                    "cold": false,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 202.51,
+                    "httpCalls": 2,
+                    "extensionRoundTrips": 1,
+                    "responseBytes": 2674,
+                    "snapshotBytes": 1048,
+                    "commandLatenciesMs": [
+                      85.78,
+                      116.7
+                    ]
+                  },
+                  {
+                    "rep": 3,
+                    "cold": false,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 197.87,
+                    "httpCalls": 2,
+                    "extensionRoundTrips": 1,
+                    "responseBytes": 2674,
+                    "snapshotBytes": 1048,
+                    "commandLatenciesMs": [
+                      86.82,
+                      111.02
+                    ]
+                  },
+                  {
+                    "rep": 4,
+                    "cold": false,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 186.31,
+                    "httpCalls": 2,
+                    "extensionRoundTrips": 1,
+                    "responseBytes": 2673,
+                    "snapshotBytes": 1048,
+                    "commandLatenciesMs": [
+                      84.79,
+                      101.49
+                    ]
+                  },
+                  {
+                    "rep": 5,
+                    "cold": false,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 197.8,
+                    "httpCalls": 2,
+                    "extensionRoundTrips": 1,
+                    "responseBytes": 2673,
+                    "snapshotBytes": 1048,
+                    "commandLatenciesMs": [
+                      86.3,
+                      111.47
+                    ]
+                  },
+                  {
+                    "rep": 6,
+                    "cold": false,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 199.99,
+                    "httpCalls": 2,
+                    "extensionRoundTrips": 1,
+                    "responseBytes": 2674,
+                    "snapshotBytes": 1048,
+                    "commandLatenciesMs": [
+                      85.53,
+                      114.43
+                    ]
+                  },
+                  {
+                    "rep": 7,
+                    "cold": false,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 184.03,
+                    "httpCalls": 2,
+                    "extensionRoundTrips": 1,
+                    "responseBytes": 2673,
+                    "snapshotBytes": 1048,
+                    "commandLatenciesMs": [
+                      85.03,
+                      98.98
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          "dev_table_queue": {
+            "id": "dev_table_queue",
+            "split": "dev",
+            "title": "Operations Queue Add + Filter (40ms async commit)",
+            "variants": {
+              "legacy": {
+                "cold": {
+                  "pass": true,
+                  "elapsedMs": 3038.19,
+                  "error": null
+                },
+                "warmRuns": 7,
+                "warmPassed": 7,
+                "passRate": 1,
+                "latencyMs": {
+                  "n": 7,
+                  "p50": 3018.91,
+                  "p95": 3037.05,
+                  "mean": 3022.12,
+                  "std": 13.02,
+                  "min": 3001.54,
+                  "max": 3037.97,
+                  "ci95": [
+                    3010.08,
+                    3034.16
+                  ]
+                },
+                "perCommandMs": {
+                  "n": 63,
+                  "p50": 257.25,
+                  "p95": 616.14,
+                  "mean": 335.78,
+                  "std": 216.48,
+                  "min": 84.82,
+                  "max": 620,
+                  "ci95": [
+                    281.78,
+                    389.78
+                  ]
+                },
+                "httpCallsP50": 9,
+                "extensionRoundTripsP50": 34,
+                "responseBytesP50": 1342,
+                "snapshotBytesP50": 519,
+                "throughputTasksPerSec": 0.331,
+                "samples": [
+                  {
+                    "rep": 0,
+                    "cold": true,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 3038.19,
+                    "httpCalls": 9,
+                    "extensionRoundTrips": 34,
+                    "responseBytes": 1342,
+                    "snapshotBytes": 519,
+                    "commandLatenciesMs": [
+                      254.19,
+                      622.07,
+                      517.03,
+                      86.73,
+                      607.68,
+                      88.89,
+                      517.33,
+                      89.01,
+                      255.12
+                    ]
+                  },
+                  {
+                    "rep": 1,
+                    "cold": false,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 3018.31,
+                    "httpCalls": 9,
+                    "extensionRoundTrips": 34,
+                    "responseBytes": 1342,
+                    "snapshotBytes": 519,
+                    "commandLatenciesMs": [
+                      253.21,
+                      618.05,
+                      514.93,
+                      86.31,
+                      610.8,
+                      87.4,
+                      505.55,
+                      87,
+                      254.97
+                    ]
+                  },
+                  {
+                    "rep": 2,
+                    "cold": false,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 3037.97,
+                    "httpCalls": 9,
+                    "extensionRoundTrips": 34,
+                    "responseBytes": 1342,
+                    "snapshotBytes": 519,
+                    "commandLatenciesMs": [
+                      257.13,
+                      613.07,
+                      515.71,
+                      86.32,
+                      616.22,
+                      87.25,
+                      516,
+                      87.93,
+                      258.21
+                    ]
+                  },
+                  {
+                    "rep": 3,
+                    "cold": false,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 3018.91,
+                    "httpCalls": 9,
+                    "extensionRoundTrips": 34,
+                    "responseBytes": 1342,
+                    "snapshotBytes": 519,
+                    "commandLatenciesMs": [
+                      252.98,
+                      614.02,
+                      516.81,
+                      85.4,
+                      602.5,
+                      88.67,
+                      514.84,
+                      85.15,
+                      258.43
+                    ]
+                  },
+                  {
+                    "rep": 4,
+                    "cold": false,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 3012.84,
+                    "httpCalls": 9,
+                    "extensionRoundTrips": 34,
+                    "responseBytes": 1342,
+                    "snapshotBytes": 519,
+                    "commandLatenciesMs": [
+                      251.68,
+                      615.42,
+                      514.02,
+                      87.54,
+                      598.37,
+                      85.57,
+                      514.25,
+                      86.83,
+                      259.03
+                    ]
+                  },
+                  {
+                    "rep": 5,
+                    "cold": false,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 3034.9,
+                    "httpCalls": 9,
+                    "extensionRoundTrips": 34,
+                    "responseBytes": 1342,
+                    "snapshotBytes": 519,
+                    "commandLatenciesMs": [
+                      255.45,
+                      615.45,
+                      509.98,
+                      87.14,
+                      616.94,
+                      87.82,
+                      518.33,
+                      87.8,
+                      255.86
+                    ]
+                  },
+                  {
+                    "rep": 6,
+                    "cold": false,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 3030.38,
+                    "httpCalls": 9,
+                    "extensionRoundTrips": 34,
+                    "responseBytes": 1342,
+                    "snapshotBytes": 519,
+                    "commandLatenciesMs": [
+                      252.93,
+                      620,
+                      517.46,
+                      86.01,
+                      610.95,
+                      84.82,
+                      514.16,
+                      86.7,
+                      257.25
+                    ]
+                  },
+                  {
+                    "rep": 7,
+                    "cold": false,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 3001.54,
+                    "httpCalls": 9,
+                    "extensionRoundTrips": 34,
+                    "responseBytes": 1342,
+                    "snapshotBytes": 519,
+                    "commandLatenciesMs": [
+                      254.56,
+                      612.28,
+                      512.14,
+                      84.91,
+                      601.91,
+                      87.08,
+                      508.94,
+                      85.47,
+                      254.17
+                    ]
+                  }
+                ]
+              },
+              "actions": {
+                "cold": {
+                  "pass": true,
+                  "elapsedMs": 241.91,
+                  "error": null
+                },
+                "warmRuns": 7,
+                "warmPassed": 7,
+                "passRate": 1,
+                "latencyMs": {
+                  "n": 7,
+                  "p50": 233.09,
+                  "p95": 235.42,
+                  "mean": 232.79,
+                  "std": 2.21,
+                  "min": 229.76,
+                  "max": 235.52,
+                  "ci95": [
+                    230.75,
+                    234.83
+                  ]
+                },
+                "perCommandMs": {
+                  "n": 14,
+                  "p50": 115.51,
+                  "p95": 147.81,
+                  "mean": 116.38,
+                  "std": 29.79,
+                  "min": 86.88,
+                  "max": 147.85,
+                  "ci95": [
+                    99.18,
+                    133.57
+                  ]
+                },
+                "httpCallsP50": 2,
+                "extensionRoundTripsP50": 1,
+                "responseBytesP50": 4397,
+                "snapshotBytesP50": 2520,
+                "throughputTasksPerSec": 4.296,
+                "samples": [
+                  {
+                    "rep": 0,
+                    "cold": true,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 241.91,
+                    "httpCalls": 2,
+                    "extensionRoundTrips": 1,
+                    "responseBytes": 4397,
+                    "snapshotBytes": 2520,
+                    "commandLatenciesMs": [
+                      88.12,
+                      153.75
+                    ]
+                  },
+                  {
+                    "rep": 1,
+                    "cold": false,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 233.09,
+                    "httpCalls": 2,
+                    "extensionRoundTrips": 1,
+                    "responseBytes": 4397,
+                    "snapshotBytes": 2520,
+                    "commandLatenciesMs": [
+                      88.23,
+                      144.83
+                    ]
+                  },
+                  {
+                    "rep": 2,
+                    "cold": false,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 230.73,
+                    "httpCalls": 2,
+                    "extensionRoundTrips": 1,
+                    "responseBytes": 4397,
+                    "snapshotBytes": 2520,
+                    "commandLatenciesMs": [
+                      87.89,
+                      142.79
+                    ]
+                  },
+                  {
+                    "rep": 3,
+                    "cold": false,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 235.18,
+                    "httpCalls": 2,
+                    "extensionRoundTrips": 1,
+                    "responseBytes": 4397,
+                    "snapshotBytes": 2520,
+                    "commandLatenciesMs": [
+                      87.36,
+                      147.79
+                    ]
+                  },
+                  {
+                    "rep": 4,
+                    "cold": false,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 233.73,
+                    "httpCalls": 2,
+                    "extensionRoundTrips": 1,
+                    "responseBytes": 4397,
+                    "snapshotBytes": 2520,
+                    "commandLatenciesMs": [
+                      87.82,
+                      145.87
+                    ]
+                  },
+                  {
+                    "rep": 5,
+                    "cold": false,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 229.76,
+                    "httpCalls": 2,
+                    "extensionRoundTrips": 1,
+                    "responseBytes": 4397,
+                    "snapshotBytes": 2520,
+                    "commandLatenciesMs": [
+                      86.88,
+                      142.85
+                    ]
+                  },
+                  {
+                    "rep": 6,
+                    "cold": false,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 235.52,
+                    "httpCalls": 2,
+                    "extensionRoundTrips": 1,
+                    "responseBytes": 4397,
+                    "snapshotBytes": 2520,
+                    "commandLatenciesMs": [
+                      87.63,
+                      147.85
+                    ]
+                  },
+                  {
+                    "rep": 7,
+                    "cold": false,
+                    "pass": true,
+                    "error": null,
+                    "elapsedMs": 231.5,
+                    "httpCalls": 2,
+                    "extensionRoundTrips": 1,
+                    "responseBytes": 4397,
+                    "snapshotBytes": 2520,
+                    "commandLatenciesMs": [
+                      88.15,
+                      143.32
+                    ]
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "parallel": {
+    "opt2": {
+      "label": "opt2",
+      "gitRef": "WORKTREE",
+      "sha": "7aef4bb",
+      "rttMs": 0,
+      "fixture": "/invoice-form.html?delay=0",
+      "concurrencyResults": {
+        "c1": {
+          "concurrency": 1,
+          "taskCount": 24,
+          "passed": 24,
+          "passRate": 1,
+          "totalWallMs": 206.16,
+          "throughputTasksPerSec": 116.414,
+          "perTaskLatencyMs": {
+            "n": 24,
+            "p50": 6.57,
+            "p95": 11,
+            "mean": 8.02,
+            "std": 4.99,
+            "min": 5.24,
+            "max": 30.28,
+            "ci95": [
+              5.92,
+              10.12
+            ]
+          },
+          "memoryBefore": {
+            "relayRssMb": 61.1,
+            "browserAndExtensionRssMb": 1071.2,
+            "browserProcessCount": 8,
+            "totalRssMb": 1132.3
+          },
+          "memoryAfter": {
+            "relayRssMb": 66.5,
+            "browserAndExtensionRssMb": 1122,
+            "browserProcessCount": 8,
+            "totalRssMb": 1188.5
+          }
+        },
+        "c4": {
+          "concurrency": 4,
+          "taskCount": 24,
+          "passed": 24,
+          "passRate": 1,
+          "totalWallMs": 82.38,
+          "throughputTasksPerSec": 291.322,
+          "perTaskLatencyMs": {
+            "n": 24,
+            "p50": 9.34,
+            "p95": 31.91,
+            "mean": 12.14,
+            "std": 7.78,
+            "min": 6.89,
+            "max": 33.3,
+            "ci95": [
+              8.87,
+              15.41
+            ]
+          },
+          "memoryBefore": {
+            "relayRssMb": 66.5,
+            "browserAndExtensionRssMb": 1516.8,
+            "browserProcessCount": 11,
+            "totalRssMb": 1583.3
+          },
+          "memoryAfter": {
+            "relayRssMb": 66.9,
+            "browserAndExtensionRssMb": 1577.7,
+            "browserProcessCount": 11,
+            "totalRssMb": 1644.6
+          }
+        },
+        "c8": {
+          "concurrency": 8,
+          "taskCount": 24,
+          "passed": 24,
+          "passRate": 1,
+          "totalWallMs": 109.49,
+          "throughputTasksPerSec": 219.204,
+          "perTaskLatencyMs": {
+            "n": 24,
+            "p50": 26.88,
+            "p95": 59.65,
+            "mean": 29.82,
+            "std": 16.46,
+            "min": 12.73,
+            "max": 62.47,
+            "ci95": [
+              22.9,
+              36.74
+            ]
+          },
+          "memoryBefore": {
+            "relayRssMb": 67,
+            "browserAndExtensionRssMb": 2093.2,
+            "browserProcessCount": 15,
+            "totalRssMb": 2160.2
+          },
+          "memoryAfter": {
+            "relayRssMb": 67.5,
+            "browserAndExtensionRssMb": 2184.8,
+            "browserProcessCount": 15,
+            "totalRssMb": 2252.3
+          }
+        },
+        "c12": {
+          "concurrency": 12,
+          "taskCount": 24,
+          "passed": 24,
+          "passRate": 1,
+          "totalWallMs": 144.33,
+          "throughputTasksPerSec": 166.287,
+          "perTaskLatencyMs": {
+            "n": 24,
+            "p50": 54.66,
+            "p95": 94.88,
+            "mean": 57.39,
+            "std": 32.27,
+            "min": 16.17,
+            "max": 126.46,
+            "ci95": [
+              43.82,
+              70.96
+            ]
+          },
+          "memoryBefore": {
+            "relayRssMb": 67.6,
+            "browserAndExtensionRssMb": 2647.6,
+            "browserProcessCount": 19,
+            "totalRssMb": 2715.2
+          },
+          "memoryAfter": {
+            "relayRssMb": 68.7,
+            "browserAndExtensionRssMb": 2797.9,
+            "browserProcessCount": 19,
+            "totalRssMb": 2866.6
+          }
+        }
+      }
+    }
+  },
+  "llm": {},
+  "liveReadOnly": []
+}

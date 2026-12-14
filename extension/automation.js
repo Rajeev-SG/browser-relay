@@ -48,8 +48,7 @@ const NODE_FUNCTION = `function(operation, args) {
       target=root.host;
     }
   };
-  if (operation === 'hitTest') return {hittable:hitTest(args.x,args.y)};
-  if (operation === 'prepare') {
+  const runPrepare = () => {
     const chain=[];
     for(let n=element;n;n=n.parentElement||n.getRootNode().host)chain.push([n,n.scrollLeft,n.scrollTop]);
     const beforeX=view.scrollX, beforeY=view.scrollY;
@@ -59,7 +58,86 @@ const NODE_FUNCTION = `function(operation, args) {
     return {visible, disabled:element.matches(':disabled') || !!element.closest('[aria-disabled="true"]'),
       obscured:!hitTest(r.x+r.width/2,r.y+r.height/2), x:r.x+r.width/2, y:r.y+r.height/2, width:r.width, height:r.height, clientLeft:element.clientLeft, clientTop:element.clientTop,
       scrolled:beforeX!==view.scrollX||beforeY!==view.scrollY||chain.some(([n,x,y])=>n.scrollLeft!==x||n.scrollTop!==y),
-      background:view.document.visibilityState==='hidden'};
+      background:view.document.visibilityState==='hidden',
+      viewport:{width:view.innerWidth,height:view.innerHeight}};
+  };
+  const runFocus = (a) => {
+    const editable=this.isContentEditable || this.tagName==='TEXTAREA' || (this.tagName==='INPUT' && ['text','search','email','tel','url','password','number'].includes(this.type));
+    if(!editable || this.readOnly) return {error:'not_editable'};
+    this.focus();
+    const active=this.getRootNode().activeElement;
+    if(active!==this && !this.contains(active)) return {error:'focus_failed'};
+    if (a.clear) {
+      if (typeof this.select==='function') this.select();
+      else if (this.isContentEditable) { const r=view.document.createRange(); r.selectNodeContents(this); const s=view.getSelection();s.removeAllRanges();s.addRange(r); }
+      else return {error:'not_editable'};
+    }
+    return true;
+  };
+  const runSelect = (a) => {
+    if (this.tagName!=='SELECT') return {error:'not_select'};
+    const values=Array.isArray(a.value)?a.value:[a.value];
+    if (values.some(v=>!Array.from(this.options).some(o=>o.value===v))) return {error:'option_not_found'};
+    if (!this.multiple && values.length>1) return {error:'not_multiple_select'};
+    if (Array.from(this.options).some(o=>values.includes(o.value) && (o.disabled||o.parentElement?.tagName==='OPTGROUP'&&o.parentElement.disabled))) return {error:'option_disabled'};
+    for (const option of this.options) option.selected=values.includes(option.value);
+    this.dispatchEvent(new view.Event('input',{bubbles:true}));this.dispatchEvent(new view.Event('change',{bubbles:true}));
+    return {selected:Array.from(this.selectedOptions).map(o=>o.value)};
+  };
+  const runCheckState = () => {
+    if (['checkbox','radio'].includes(this.type)) return {checked:this.checked,radio:this.type==='radio'};
+    const role=this.getAttribute('role'), checked=this.getAttribute('aria-checked');
+    if (!['checkbox','radio','switch'].includes(role)||!['true','false','mixed'].includes(checked)) return {error:'not_checkable'};
+    return {checked:checked==='mixed'?null:checked==='true',radio:role==='radio'};
+  };
+  if (operation === 'hitTest') return {hittable:hitTest(args.x,args.y)};
+  if (operation === 'prepare') return runPrepare();
+  if (operation === 'prepare_focus') {
+    const prep = runPrepare();
+    if (!prep.visible) return {error:'element_not_visible'};
+    if (prep.disabled) return {error:'element_disabled'};
+    if (prep.obscured) return {error:'element_obscured'};
+    const f = runFocus(args);
+    if (f && f.error) return f;
+    return {...prep, focused:true};
+  }
+  if (operation === 'prepare_select') {
+    const prep = runPrepare();
+    if (!prep.visible) return {error:'element_not_visible'};
+    if (prep.disabled) return {error:'element_disabled'};
+    if (prep.obscured) return {error:'element_obscured'};
+    const sel = runSelect(args);
+    if (sel && sel.error) return sel;
+    return {...prep, selected:sel.selected};
+  }
+  if (operation === 'prepare_check') {
+    const prep = runPrepare();
+    if (!prep.visible) return {error:'element_not_visible'};
+    if (prep.disabled) return {error:'element_disabled'};
+    if (prep.obscured) return {error:'element_obscured'};
+    const st = runCheckState();
+    if (st && st.error) return st;
+    if (st.checked === args.checked) return {...prep, checkState:st, alreadyMatched:true};
+    if (st.radio && !args.checked) return {error:'not_checkable'};
+    if (prep.background && (!args.button || args.button === 'left') && typeof element.click === 'function') {
+      element.click();
+      const after = runCheckState();
+      if (after && after.error) return after;
+      if (after.checked !== args.checked) return {error:'checked_state_mismatch'};
+      return {...prep, checkState:after, domClicked:true};
+    }
+    return {...prep, checkState:st};
+  }
+  if (operation === 'prepare_click') {
+    const prep = runPrepare();
+    if (!prep.visible) return {error:'element_not_visible'};
+    if (prep.disabled) return {error:'element_disabled'};
+    if (prep.obscured) return {error:'element_obscured'};
+    if (prep.background && (!args.button || args.button === 'left') && typeof element.click === 'function') {
+      element.click();
+      return {...prep, domClicked:true};
+    }
+    return prep;
   }
   if (operation === 'inspect') {
     const r=element.getBoundingClientRect(), s=view.getComputedStyle(element);
@@ -69,35 +147,9 @@ const NODE_FUNCTION = `function(operation, args) {
   }
   if (operation === 'click') { if(typeof element.click!=='function')return false;element.click(); return true; }
   if (operation === 'scroll') {element.scrollBy({left:args.deltaX||0,top:args.deltaY||0,behavior:'instant'});return {scrollLeft:element.scrollLeft,scrollTop:element.scrollTop};}
-  if (operation === 'focus') {
-    const editable=this.isContentEditable || this.tagName==='TEXTAREA' || (this.tagName==='INPUT' && ['text','search','email','tel','url','password','number'].includes(this.type));
-    if(!editable || this.readOnly) return {error:'not_editable'};
-    this.focus();
-    const active=this.getRootNode().activeElement;
-    if(active!==this && !this.contains(active)) return {error:'focus_failed'};
-    if (args.clear) {
-      if (typeof this.select==='function') this.select();
-      else if (this.isContentEditable) { const r=view.document.createRange(); r.selectNodeContents(this); const s=view.getSelection();s.removeAllRanges();s.addRange(r); }
-      else return {error:'not_editable'};
-    }
-    return true;
-  }
-  if (operation === 'select') {
-    if (this.tagName!=='SELECT') return {error:'not_select'};
-    const values=Array.isArray(args.value)?args.value:[args.value];
-    if (values.some(v=>!Array.from(this.options).some(o=>o.value===v))) return {error:'option_not_found'};
-    if (!this.multiple && values.length>1) return {error:'not_multiple_select'};
-    if (Array.from(this.options).some(o=>values.includes(o.value) && (o.disabled||o.parentElement?.tagName==='OPTGROUP'&&o.parentElement.disabled))) return {error:'option_disabled'};
-    for (const option of this.options) option.selected=values.includes(option.value);
-    this.dispatchEvent(new view.Event('input',{bubbles:true}));this.dispatchEvent(new view.Event('change',{bubbles:true}));
-    return {selected:Array.from(this.selectedOptions).map(o=>o.value)};
-  }
-  if (operation === 'checkState') {
-    if (['checkbox','radio'].includes(this.type)) return {checked:this.checked,radio:this.type==='radio'};
-    const role=this.getAttribute('role'), checked=this.getAttribute('aria-checked');
-    if (!['checkbox','radio','switch'].includes(role)||!['true','false','mixed'].includes(checked)) return {error:'not_checkable'};
-    return {checked:checked==='mixed'?null:checked==='true',radio:role==='radio'};
-  }
+  if (operation === 'focus') return runFocus(args);
+  if (operation === 'select') return runSelect(args);
+  if (operation === 'checkState') return runCheckState();
 }`;
 
 // A hidden tab can scroll its DOM without activating the Chrome tab/window.
@@ -754,6 +806,12 @@ export function createAutomation({
       result.screenshot = await screenshot(tabId, options);
     return result;
   }
+  const NODE_ERROR_MESSAGES = {
+    element_not_visible: "Target is not visible",
+    element_disabled: "Target is disabled",
+    element_obscured: "Target is covered by another element",
+    checked_state_mismatch: "Control did not reach requested checked state",
+  };
   async function nodeCall(tabId, node, operation, args = {}) {
     let objectId;
     try {
@@ -785,7 +843,8 @@ export function createAutomation({
           422,
         );
       const value = result.result?.value;
-      if (value?.error) fail(value.error, value.error, 409);
+      if (value?.error)
+        fail(value.error, NODE_ERROR_MESSAGES[value.error] || value.error, 409);
       return value;
     } catch (error) {
       if (error.code) throw error;
@@ -796,13 +855,130 @@ export function createAutomation({
       );
     } finally {
       if (objectId)
-        await cdp(
+        void cdp(
           tabId,
           "Runtime.releaseObject",
           { objectId },
           node.sessionId,
         ).catch(() => {});
     }
+  }
+  function mainFrameCssSelector(target) {
+    if (typeof target === "string") {
+      return target.startsWith("e") && /^e[\w]+_\d+$/.test(target) ? null : target;
+    }
+    if (
+      target &&
+      typeof target === "object" &&
+      typeof target.selector === "string" &&
+      !target.frameId &&
+      !target.ref &&
+      !target.role &&
+      target.name === undefined &&
+      !target.scope
+    ) {
+      return target.selector;
+    }
+    return null;
+  }
+  async function selectorCall(tabId, selector, operation, args = {}) {
+    const expr = `(() => {
+      const fn = ${NODE_FUNCTION};
+      const found = [];
+      const walk = root => {
+        found.push(...root.querySelectorAll(${JSON.stringify(selector)}));
+        for (const el of root.querySelectorAll('*')) if (el.shadowRoot) walk(el.shadowRoot);
+      };
+      try { walk(document); } catch (err) { return { __selectorError: err.message || String(err) }; }
+      if (found.length !== 1) return { __selectorError: 'Expected one element; found ' + found.length };
+      return fn.call(found[0], ${JSON.stringify(operation)}, ${JSON.stringify(args)});
+    })()`;
+    const r = await cdp(tabId, "Runtime.evaluate", {
+      expression: expr,
+      returnByValue: true,
+    });
+    if (r.exceptionDetails)
+      fail(
+        "element_action_failed",
+        r.exceptionDetails.exception?.description ||
+          r.exceptionDetails.text ||
+          "Element action failed",
+        422,
+      );
+    const value = r.result?.value;
+    if (value?.__selectorError) fail("invalid_target", value.__selectorError, 409);
+    if (value?.error)
+      fail(value.error, NODE_ERROR_MESSAGES[value.error] || value.error, 409);
+    return value;
+  }
+  async function waitForCssSelector(tabId, selector, stateName, timeoutMs) {
+    const expr = `new Promise((resolve) => {
+      const sel = ${JSON.stringify(selector)};
+      const stateName = ${JSON.stringify(stateName)};
+      const deadline = Date.now() + ${timeoutMs};
+      const check = () => {
+        const found = [];
+        const walk = root => {
+          found.push(...root.querySelectorAll(sel));
+          for (const el of root.querySelectorAll('*')) if (el.shadowRoot) walk(el.shadowRoot);
+        };
+        try { walk(document); } catch (err) { return { error: 'invalid_target', message: err.message || String(err) }; }
+        if (found.length === 0) {
+          if (stateName === 'hidden' || stateName === 'detached') return { matched: true };
+          return null;
+        }
+        if (found.length > 1) return { error: 'invalid_target', message: 'Expected one element; found ' + found.length };
+        const el = found[0];
+        if (stateName === 'attached') return { matched: true };
+        if (stateName === 'detached') return null;
+        const r = el.getBoundingClientRect();
+        const s = getComputedStyle(el);
+        const visible = r.width > 0 && r.height > 0 && s.display !== 'none' && s.visibility !== 'hidden';
+        const enabled = !el.matches(':disabled') && !el.closest('[aria-disabled="true"]');
+        if (stateName === 'visible' && visible) return { matched: true };
+        if (stateName === 'enabled' && visible && enabled) return { matched: true };
+        if (stateName === 'hidden' && !visible) return { matched: true };
+        return null;
+      };
+      const immediate = check();
+      if (immediate) return resolve(immediate);
+      let done = false;
+      let obs, iv, timer;
+      const finish = (res) => {
+        if (done) return;
+        done = true;
+        if (obs) obs.disconnect();
+        if (iv) clearInterval(iv);
+        if (timer) clearTimeout(timer);
+        resolve(res);
+      };
+      const probe = () => {
+        const r = check();
+        if (r) finish(r);
+        else if (Date.now() >= deadline) finish({ timeout: true });
+      };
+      if (document.documentElement) {
+        obs = new MutationObserver(probe);
+        obs.observe(document.documentElement, { childList: true, subtree: true, attributes: true, characterData: true });
+      }
+      iv = setInterval(probe, 40);
+      timer = setTimeout(() => finish({ timeout: true }), Math.max(1, deadline - Date.now()));
+    })`;
+    const r = await cdp(tabId, "Runtime.evaluate", {
+      expression: expr,
+      returnByValue: true,
+      awaitPromise: true,
+    });
+    if (r.exceptionDetails)
+      fail(
+        "evaluation_failed",
+        r.exceptionDetails.text || "Wait evaluation failed",
+        422,
+      );
+    const v = r.result?.value;
+    if (v?.error) fail(v.error, v.message || v.error, 409);
+    if (v?.matched) return { matched: true };
+    fail("wait_timeout", "Target did not reach the requested state", 408);
   }
   async function resolveNode(tabId, target, depth = 0) {
     if (depth > 5) fail("invalid_target", "Scope nesting is too deep");
@@ -909,7 +1085,7 @@ export function createAutomation({
       };
     } finally {
       if (r.result?.objectId)
-        await cdp(
+        void cdp(
           tabId,
           "Runtime.releaseObject",
           { objectId: r.result.objectId },
@@ -1025,15 +1201,16 @@ export function createAutomation({
     shots.set(screenshotId, { ...shot, data: undefined });
     return shot;
   }
-  async function point(tabId, action, { allowBackground = false } = {}) {
+  async function point(tabId, action, { allowBackground = false, prefetchedMeta = null } = {}) {
     let { x, y } = action;
     if (!Number.isFinite(x) || !Number.isFinite(y))
       fail("invalid_coordinates", "Finite x and y are required");
+    let meta = null;
     if (action.screenshotId) {
       const shot = state(tabId).shots.get(action.screenshotId);
       if (!shot)
         fail("stale_screenshot", "Screenshot expired; capture a new one", 409);
-      const meta = await evaluate(tabId, metadataExpression);
+      meta = await evaluate(tabId, metadataExpression);
       if (
         meta.url !== shot.url ||
         JSON.stringify(meta.viewport) !== JSON.stringify(shot.viewport)
@@ -1048,7 +1225,7 @@ export function createAutomation({
       x = x * shot.imageToViewport.scaleX + shot.imageToViewport.offsetX;
       y = y * shot.imageToViewport.scaleY + shot.imageToViewport.offsetY;
     }
-    const meta = await evaluate(tabId, metadataExpression);
+    if (!meta) meta = prefetchedMeta || (await evaluate(tabId, metadataExpression));
     if (x < 0 || y < 0 || x >= meta.viewport.width || y >= meta.viewport.height)
       fail(
         "invalid_coordinates",
@@ -1117,14 +1294,16 @@ export function createAutomation({
         windowsVirtualKeyCode: vk,
         nativeVirtualKeyCode: vk,
       };
-    await cdp(tabId, "Input.dispatchKeyEvent", {
-      type: "keyDown",
-      ...base,
-      ...(!modifiers && (k.length === 1 || k === "Enter")
-        ? { text: k === "Enter" ? "\r" : k }
-        : {}),
-    });
-    await cdp(tabId, "Input.dispatchKeyEvent", { type: "keyUp", ...base });
+    await Promise.all([
+      cdp(tabId, "Input.dispatchKeyEvent", {
+        type: "keyDown",
+        ...base,
+        ...(!modifiers && (k.length === 1 || k === "Enter")
+          ? { text: k === "Enter" ? "\r" : k }
+          : {}),
+      }),
+      cdp(tabId, "Input.dispatchKeyEvent", { type: "keyUp", ...base }),
+    ]);
   }
   async function perform(tabId, action, signal) {
     checkCancelled(signal);
@@ -1160,7 +1339,7 @@ export function createAutomation({
             "Navigation started but document readiness timed out; inspect current state before continuing",
             408,
           );
-        await pause(50, signal);
+        await pause(15, signal);
       }
       return { navigated: true, waitUntil: action.waitUntil || "interactive" };
     }
@@ -1169,8 +1348,14 @@ export function createAutomation({
       return { pressed: true };
     }
     if (type === "wait") {
-      const deadline = Date.now() + integer(action.timeoutMs, 5000, 1, 20000),
+      const timeoutMs = integer(action.timeoutMs, 5000, 1, 20000),
         stateName = action.state || "visible";
+      const fastCss = mainFrameCssSelector(action.target);
+      if (fastCss) {
+        return await waitForCssSelector(tabId, fastCss, stateName, timeoutMs);
+      }
+      const deadline = Date.now() + timeoutMs;
+      let pollMs = 15;
       do {
         checkCancelled(signal);
         try {
@@ -1200,19 +1385,75 @@ export function createAutomation({
             throw error;
         }
         if (Date.now() >= deadline) break;
-        await pause(Math.min(100, deadline - Date.now()), signal);
+        await pause(Math.min(pollMs, deadline - Date.now()), signal);
+        pollMs = Math.min(50, pollMs + 10);
       } while (true);
       fail("wait_timeout", "Target did not reach the requested state", 408);
     }
+    const directCss = action.target ? mainFrameCssSelector(action.target) : null;
+    // Fused fast-path for main-frame CSS selector & ref targets without stability wait
+    const canFuseImmediate =
+      action.target &&
+      !action.timeoutMs &&
+      ["fill", "type", "select", "check", "click"].includes(type);
     let node, rect, targetOffset;
+    let fusedDone = null;
     if (action.target) {
       const deadline = Date.now() + (action.timeoutMs || 0);
       let previousRect;
       for (;;) {
         checkCancelled(signal);
         try {
-          node = await resolveNode(tabId, action.target);
-          rect = await nodeCall(tabId, node, "prepare");
+          if (directCss) {
+            if (canFuseImmediate && (type === "fill" || type === "type")) {
+              rect = await selectorCall(tabId, directCss, "prepare_focus", {
+                clear: type === "fill" || action.clear === true,
+              });
+              fusedDone = "focus";
+            } else if (canFuseImmediate && type === "select") {
+              rect = await selectorCall(tabId, directCss, "prepare_select", action);
+              fusedDone = "select";
+            } else if (canFuseImmediate && type === "check") {
+              rect = await selectorCall(tabId, directCss, "prepare_check", {
+                checked: action.checked,
+                button: action.button,
+              });
+              fusedDone = "check";
+            } else if (canFuseImmediate && type === "click") {
+              rect = await selectorCall(tabId, directCss, "prepare_click", {
+                button: action.button,
+              });
+              fusedDone = "click";
+            } else {
+              rect = await selectorCall(tabId, directCss, "prepare");
+            }
+            node = { selector: directCss };
+          } else {
+            node = await resolveNode(tabId, action.target);
+            const isMainFrame = !node.frameId || node.frameId === state(tabId).frames?.[0]?.id;
+            if (canFuseImmediate && isMainFrame && (type === "fill" || type === "type")) {
+              rect = await nodeCall(tabId, node, "prepare_focus", {
+                clear: type === "fill" || action.clear === true,
+              });
+              fusedDone = "focus";
+            } else if (canFuseImmediate && isMainFrame && type === "select") {
+              rect = await nodeCall(tabId, node, "prepare_select", action);
+              fusedDone = "select";
+            } else if (canFuseImmediate && isMainFrame && type === "check") {
+              rect = await nodeCall(tabId, node, "prepare_check", {
+                checked: action.checked,
+                button: action.button,
+              });
+              fusedDone = "check";
+            } else if (canFuseImmediate && isMainFrame && type === "click") {
+              rect = await nodeCall(tabId, node, "prepare_click", {
+                button: action.button,
+              });
+              fusedDone = "click";
+            } else {
+              rect = await nodeCall(tabId, node, "prepare");
+            }
+          }
           if (!rect.visible)
             fail("element_not_visible", "Target is not visible", 409);
           if (rect.disabled)
@@ -1224,7 +1465,9 @@ export function createAutomation({
               409,
             );
           if (type !== "scroll")
-            targetOffset = await frameOffset(tabId, node.frameId, rect);
+            targetOffset = node.frameId
+              ? await frameOffset(tabId, node.frameId, rect)
+              : { x: 0, y: 0 };
           if (
             action.timeoutMs &&
             ["click", "double_click", "hover", "drag", "check"].includes(type)
@@ -1245,6 +1488,7 @@ export function createAutomation({
           }
           break;
         } catch (error) {
+          fusedDone = null;
           const retryable =
             [
               "element_not_found",
@@ -1257,17 +1501,21 @@ export function createAutomation({
               /found 0\b/.test(error.message));
           if (!retryable || Date.now() >= deadline) throw error;
           if (error.code !== "element_unstable") previousRect = undefined;
-          await pause(Math.min(50, deadline - Date.now()), signal);
+          await pause(Math.min(25, deadline - Date.now()), signal);
         }
       }
       checkCancelled(signal);
     }
+    const callTarget = (op, args = {}) =>
+      node?.selector
+        ? selectorCall(tabId, node.selector, op, args)
+        : nodeCall(tabId, node, op, args);
     if (["fill", "type"].includes(type)) {
-      if (node)
-        await nodeCall(tabId, node, "focus", {
+      if (node && fusedDone !== "focus")
+        await callTarget("focus", {
           clear: type === "fill" || action.clear === true,
         });
-      else if (type === "fill")
+      else if (!node && type === "fill")
         fail("invalid_target", "fill requires an editable target");
       if (action.text === "") {
         if (node && (type === "fill" || action.clear))
@@ -1278,19 +1526,25 @@ export function createAutomation({
     }
     if (type === "select") {
       if (!node) fail("invalid_target", `${type} requires a target`);
-      return nodeCall(tabId, node, type, action);
+      if (fusedDone === "select") return { selected: rect.selected };
+      return callTarget(type, action);
     }
     if (type === "check") {
       if (!node) fail("invalid_target", "check requires a target");
-      const current = await nodeCall(tabId, node, "checkState");
-      if (current.checked === action.checked)
-        return { checked: action.checked, changed: false };
-      if (current.radio && !action.checked)
-        fail(
-          "not_checkable",
-          "Radio controls cannot be unchecked directly",
-          409,
-        );
+      if (fusedDone === "check") {
+        if (rect.alreadyMatched) return { checked: action.checked, changed: false };
+        if (rect.domClicked) return { checked: rect.checkState.checked, changed: true, strategy: "dom" };
+      } else {
+        const current = await callTarget("checkState");
+        if (current.checked === action.checked)
+          return { checked: action.checked, changed: false };
+        if (current.radio && !action.checked)
+          fail(
+            "not_checkable",
+            "Radio controls cannot be unchecked directly",
+            409,
+          );
+      }
     }
     if (type === "scroll") {
       const before = await evaluate(tabId, metadataExpression);
@@ -1300,15 +1554,15 @@ export function createAutomation({
             "(document.querySelector('main')||document.body).innerText",
           )
         : undefined;
-      if (node) await nodeCall(tabId, node, "scroll", action);
+      if (node) await callTarget("scroll", action);
       else if (before.background) {
-        const at = await point(tabId, action, { allowBackground: true });
+        const at = await point(tabId, action, { allowBackground: true, prefetchedMeta: before });
         const result = await evaluate(tabId, `(${scrollAtPoint.toString()})(${JSON.stringify({ ...at, deltaX: action.deltaX || 0, deltaY: action.deltaY || 0 })})`);
         if (result?.error)
           fail(result.error, "Use a target with frameId to scroll inside a background iframe", 409);
       } else {
         // The user may switch tabs during preparation; never reactivate it.
-        const at = await point(tabId, { ...action, allowFocus: false });
+        const at = await point(tabId, { ...action, allowFocus: false }, { prefetchedMeta: before });
         await cdp(tabId, "Input.dispatchMouseEvent", {
           type: "mouseWheel",
           x: at.x,
@@ -1349,15 +1603,18 @@ export function createAutomation({
           : {}),
       };
     }
+    if (fusedDone === "click" && rect.domClicked) {
+      return { clicked: true, strategy: "dom" };
+    }
     if (
       node &&
       rect.background &&
       ["click", "check"].includes(type) &&
       (!action.button || action.button === "left")
     ) {
-      if (await nodeCall(tabId, node, "click")) {
+      if (await callTarget("click")) {
         if (type === "check") {
-          const after = await nodeCall(tabId, node, "checkState");
+          const after = await callTarget("checkState");
           if (after.checked !== action.checked)
             fail(
               "checked_state_mismatch",
@@ -1370,8 +1627,12 @@ export function createAutomation({
       }
     }
     const offset = node
-      ? targetOffset || (await frameOffset(tabId, node.frameId, rect))
+      ? targetOffset || (node.frameId ? await frameOffset(tabId, node.frameId, rect) : { x: 0, y: 0 })
       : { x: 0, y: 0 };
+    const prefetchedMeta =
+      node && rect?.viewport && !node.frameId
+        ? { viewport: rect.viewport, background: rect.background }
+        : null;
     const at = await point(
       tabId,
       node
@@ -1382,6 +1643,7 @@ export function createAutomation({
             screenshotId: undefined,
           }
         : action,
+      { prefetchedMeta },
     );
     if (type === "move" || type === "hover") {
       await cdp(tabId, "Input.dispatchMouseEvent", {
@@ -1392,8 +1654,8 @@ export function createAutomation({
     }
     const button = action.button || "left",
       clickCount = type === "double_click" ? 2 : 1;
-    await cdp(tabId, "Input.dispatchMouseEvent", { type: "mouseMoved", ...at });
     if (type === "drag") {
+      await cdp(tabId, "Input.dispatchMouseEvent", { type: "mouseMoved", ...at });
       const path = action.path || [action.to],
         end = await point(tabId, {
           ...path.at(-1),
@@ -1444,22 +1706,28 @@ export function createAutomation({
       }
       return { dragged: true, end };
     }
+    const mouseOps = [
+      cdp(tabId, "Input.dispatchMouseEvent", { type: "mouseMoved", ...at }),
+    ];
     for (let i = 1; i <= clickCount; i++) {
-      await cdp(tabId, "Input.dispatchMouseEvent", {
-        type: "mousePressed",
-        ...at,
-        button,
-        clickCount: i,
-      });
-      await cdp(tabId, "Input.dispatchMouseEvent", {
-        type: "mouseReleased",
-        ...at,
-        button,
-        clickCount: i,
-      });
+      mouseOps.push(
+        cdp(tabId, "Input.dispatchMouseEvent", {
+          type: "mousePressed",
+          ...at,
+          button,
+          clickCount: i,
+        }),
+        cdp(tabId, "Input.dispatchMouseEvent", {
+          type: "mouseReleased",
+          ...at,
+          button,
+          clickCount: i,
+        }),
+      );
     }
+    await Promise.all(mouseOps);
     if (type === "check") {
-      const after = await nodeCall(tabId, node, "checkState");
+      const after = await callTarget("checkState");
       if (after.checked !== action.checked)
         fail(
           "checked_state_mismatch",
