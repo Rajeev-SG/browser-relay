@@ -1,7 +1,7 @@
 import { createTaskQueue, TaskError, checkCancelled, pause } from "./tasks.js";
 import { observationRecords, textPage } from "./observations.js";
 import { createSessions } from "./sessions.js";
-import { PROTOCOL_VERSION, FEATURES } from "./protocol.js";
+import { PROTOCOL_VERSION, FEATURES, isAutomationPath } from "./protocol.js";
 
 const valueOf = (v) => v?.value;
 const compact = (s, n = 180) =>
@@ -216,6 +216,8 @@ export function createAutomation({
         shots: new Map(),
         sessions: new Map(),
         documents: new Map(),
+        observeCache: new Map(),
+        lastMutationAt: 0,
         autoAttached: false,
       });
     return states.get(tabId);
@@ -667,6 +669,14 @@ export function createAutomation({
       sessionId,
     );
   }
+  function fnv1aHex(str) {
+    let h = 0x811c9dc5;
+    for (let i = 0; i < str.length; i++) {
+      h ^= str.charCodeAt(i);
+      h = Math.imul(h, 0x01000193);
+    }
+    return (h >>> 0).toString(16).padStart(8, "0");
+  }
   async function observe(tabId, options = {}) {
     const rawMode = options.mode || "snapshot";
     if (!["snapshot", "read", "both", "screenshot", "compact"].includes(rawMode))
@@ -675,6 +685,33 @@ export function createAutomation({
     const effectiveMode = rawMode === "compact" ? "snapshot" : rawMode;
     const st = state(tabId);
     const maxLength = integer(options.maxLength, 20000, 100, 100000);
+    const cacheMs = options.cacheMs !== undefined ? integer(Number(options.cacheMs), 0, 0, 60000) : 0;
+    const cacheKey = JSON.stringify([
+      String(options.sessionId || "default").slice(0, 128),
+      rawMode,
+      isCompact,
+      options.diff === true,
+      maxLength,
+      options.target || null,
+    ]);
+    if (cacheMs > 0 && !options.cursor && effectiveMode !== "screenshot" && effectiveMode !== "both") {
+      const cached = st.observeCache.get(cacheKey);
+      if (
+        cached &&
+        cached.capturedAt > st.lastMutationAt &&
+        Date.now() - cached.capturedAt <= cacheMs
+      ) {
+        if (options.ifNoneMatch && options.ifNoneMatch === cached.etag) {
+          return {
+            ...cached.result,
+            snapshot: "",
+            notModified: true,
+            cached: true,
+          };
+        }
+        return { ...cached.result, cached: true };
+      }
+    }
     const saveBaseline = (key, value) => {
       if ((st.baselines.get(key)?.capturedAt || 0) > value.capturedAt) return;
       if (st.baselines.size >= 50 && !st.baselines.has(key))
@@ -793,17 +830,30 @@ export function createAutomation({
         message:
           "Read a smaller subtree using target; the page exceeds the continuation cache limit.",
       });
+    const etag = fnv1aHex(`${data.url}\n${text}`);
+    const notModified = !!options.ifNoneMatch && options.ifNoneMatch === etag;
     const result = {
       ...meta,
-      ...page,
+      ...(notModified ? { snapshot: "", end: 0, truncated: false, notModified: true } : page),
+      etag,
       observationId,
       nextCursor:
-        page.truncated && st.documents.has(observationId)
+        !notModified && page.truncated && st.documents.has(observationId)
           ? `${observationId}:${page.end}`
           : null,
       ...(options.includeNodes ? { nodes: data.nodes } : {}),
     };
-    if (options.mode === "both")
+    if (mode !== "screenshot" && mode !== "both" && !options.includeNodes) {
+      if (st.observeCache.size >= 20 && !st.observeCache.has(cacheKey)) {
+        st.observeCache.delete(st.observeCache.keys().next().value);
+      }
+      st.observeCache.set(cacheKey, {
+        capturedAt,
+        etag,
+        result: { ...meta, ...page, etag, observationId, nextCursor: page.truncated && st.documents.has(observationId) ? `${observationId}:${page.end}` : null },
+      });
+    }
+    if (mode === "both")
       result.screenshot = await screenshot(tabId, options);
     return result;
   }
@@ -2038,6 +2088,51 @@ export function createAutomation({
         );
       return result.observation;
     }
+    if (p === "/api/batch" && method === "POST") {
+      const requests = body.requests;
+      if (!Array.isArray(requests) || !requests.length || requests.length > 64)
+        fail("invalid_request", "requests must contain 1–64 sub-requests");
+      const runOne = async (sub, index) => {
+        if (!sub || typeof sub !== "object" || typeof sub.path !== "string")
+          return { id: sub?.id ?? index, ok: false, status: 400, code: "invalid_request", message: "Each batch entry requires a path" };
+        const subPath = new URL(sub.path, "http://relay.local").pathname;
+        if (subPath === "/api/batch" || !isAutomationPath(subPath))
+          return { id: sub.id ?? index, ok: false, status: 400, code: "invalid_request", message: `Unsupported batch path: ${subPath}` };
+        const subMethod = String(sub.method || "POST").toUpperCase();
+        const subBody = sub.body && typeof sub.body === "object" ? sub.body : {};
+        try {
+          const result = await request(subMethod, sub.path, subBody, transport);
+          return {
+            id: sub.id ?? index,
+            ok: result?.ok !== false,
+            status: result?.ok === false ? result.status || 400 : 200,
+            result,
+          };
+        } catch (error) {
+          return {
+            id: sub.id ?? index,
+            ok: false,
+            status: error.status || 500,
+            code: error.code || "automation_failed",
+            message: error.message || String(error),
+          };
+        }
+      };
+      const parallel = body.parallel !== false;
+      const results = parallel
+        ? await Promise.all(requests.map((sub, i) => runOne(sub, i)))
+        : await (async () => {
+            const out = [];
+            for (let i = 0; i < requests.length; i++) out.push(await runOne(requests[i], i));
+            return out;
+          })();
+      return {
+        ok: results.every((r) => r.ok),
+        count: results.length,
+        succeeded: results.filter((r) => r.ok).length,
+        results,
+      };
+    }
     if (p === "/api/actions" && method === "POST") {
       validate(body.actions);
       if (
@@ -2309,6 +2404,9 @@ export function createAutomation({
                 job.currentAction = undefined;
               }
             }
+            const stTab = state(tabId);
+            stTab.lastMutationAt = Date.now();
+            stTab.observeCache.clear();
             checkCancelled(signal);
             return body.observe === "none"
               ? undefined

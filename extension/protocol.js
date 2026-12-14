@@ -28,12 +28,16 @@ export const FEATURES = [
   "assert",
   "compact-observe",
   "fast-path-batch",
+  "batch",
+  "observe-cache",
+  "ws-rpc",
 ];
 export const isAutomationPath = (path) =>
   [
     "/api/observe",
     "/api/read",
     "/api/actions",
+    "/api/batch",
     "/api/capabilities",
     "/api/sessions",
     "/api/session/check",

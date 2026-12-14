@@ -1,0 +1,620 @@
+{
+  "measuredAt": "2026-12-14T19:15:50.637Z",
+  "nodeVersion": "v24.14.0",
+  "rtts": {
+    "rtt_0ms": {
+      "rttMs": 0,
+      "chromeVersion": "153.0.8010.12",
+      "byConcurrency": {
+        "c1": {
+          "concurrency": 1,
+          "waves": 6,
+          "taskCount": 6,
+          "passed": 6,
+          "passRate": 1,
+          "isolationBlocked": null,
+          "waveLatencyMs": {
+            "n": 6,
+            "p50": 3.86,
+            "p95": 5.79,
+            "mean": 4.2,
+            "std": 1.21,
+            "min": 2.96,
+            "max": 5.92,
+            "ci95": [
+              2.93,
+              5.47
+            ]
+          },
+          "effectivePerTaskMs": 4.2,
+          "throughputTasksPerSec": 238.163,
+          "memoryBefore": {
+            "relayRssMb": 61.5,
+            "browserAndExtensionRssMb": 1090,
+            "browserProcessCount": 8,
+            "totalRssMb": 1151.5
+          },
+          "memoryAfter": {
+            "relayRssMb": 65.3,
+            "browserAndExtensionRssMb": 1092.8,
+            "browserProcessCount": 8,
+            "totalRssMb": 1158.1
+          }
+        },
+        "c4": {
+          "concurrency": 4,
+          "waves": 6,
+          "taskCount": 24,
+          "passed": 24,
+          "passRate": 1,
+          "isolationBlocked": true,
+          "waveLatencyMs": {
+            "n": 6,
+            "p50": 3.64,
+            "p95": 4.82,
+            "mean": 3.87,
+            "std": 0.71,
+            "min": 3.19,
+            "max": 4.91,
+            "ci95": [
+              3.13,
+              4.61
+            ]
+          },
+          "effectivePerTaskMs": 0.97,
+          "throughputTasksPerSec": 1033.508,
+          "memoryBefore": {
+            "relayRssMb": 66.7,
+            "browserAndExtensionRssMb": 1531.4,
+            "browserProcessCount": 11,
+            "totalRssMb": 1598.1
+          },
+          "memoryAfter": {
+            "relayRssMb": 66.7,
+            "browserAndExtensionRssMb": 1542.5,
+            "browserProcessCount": 11,
+            "totalRssMb": 1609.2
+          }
+        },
+        "c8": {
+          "concurrency": 8,
+          "waves": 6,
+          "taskCount": 48,
+          "passed": 48,
+          "passRate": 1,
+          "isolationBlocked": true,
+          "waveLatencyMs": {
+            "n": 6,
+            "p50": 6.94,
+            "p95": 15.05,
+            "mean": 9.22,
+            "std": 3.96,
+            "min": 6.62,
+            "max": 16,
+            "ci95": [
+              5.06,
+              13.38
+            ]
+          },
+          "effectivePerTaskMs": 1.15,
+          "throughputTasksPerSec": 867.362,
+          "memoryBefore": {
+            "relayRssMb": 67,
+            "browserAndExtensionRssMb": 2110.1,
+            "browserProcessCount": 15,
+            "totalRssMb": 2177.1
+          },
+          "memoryAfter": {
+            "relayRssMb": 67.5,
+            "browserAndExtensionRssMb": 2135.9,
+            "browserProcessCount": 15,
+            "totalRssMb": 2203.4
+          }
+        },
+        "c12": {
+          "concurrency": 12,
+          "waves": 6,
+          "taskCount": 72,
+          "passed": 72,
+          "passRate": 1,
+          "isolationBlocked": true,
+          "waveLatencyMs": {
+            "n": 6,
+            "p50": 16.02,
+            "p95": 17.12,
+            "mean": 16,
+            "std": 1.02,
+            "min": 14.6,
+            "max": 17.14,
+            "ci95": [
+              14.92,
+              17.07
+            ]
+          },
+          "effectivePerTaskMs": 1.33,
+          "throughputTasksPerSec": 750.209,
+          "memoryBefore": {
+            "relayRssMb": 67.6,
+            "browserAndExtensionRssMb": 2704.7,
+            "browserProcessCount": 19,
+            "totalRssMb": 2772.3
+          },
+          "memoryAfter": {
+            "relayRssMb": 67.9,
+            "browserAndExtensionRssMb": 2733.2,
+            "browserProcessCount": 19,
+            "totalRssMb": 2801.1
+          }
+        },
+        "c16": {
+          "concurrency": 16,
+          "waves": 6,
+          "taskCount": 96,
+          "passed": 96,
+          "passRate": 1,
+          "isolationBlocked": true,
+          "waveLatencyMs": {
+            "n": 6,
+            "p50": 22.08,
+            "p95": 35.96,
+            "mean": 25.08,
+            "std": 8.54,
+            "min": 17.34,
+            "max": 36.19,
+            "ci95": [
+              16.12,
+              34.04
+            ]
+          },
+          "effectivePerTaskMs": 1.57,
+          "throughputTasksPerSec": 637.85,
+          "memoryBefore": {
+            "relayRssMb": 69.6,
+            "browserAndExtensionRssMb": 3296.5,
+            "browserProcessCount": 23,
+            "totalRssMb": 3366.1
+          },
+          "memoryAfter": {
+            "relayRssMb": 67,
+            "browserAndExtensionRssMb": 3330,
+            "browserProcessCount": 23,
+            "totalRssMb": 3397
+          }
+        }
+      },
+      "cacheBench": {
+        "httpCapabilitiesMs": {
+          "n": 15,
+          "p50": 0.33,
+          "p95": 0.45,
+          "mean": 0.33,
+          "std": 0.08,
+          "min": 0.25,
+          "max": 0.58,
+          "ci95": [
+            0.29,
+            0.38
+          ]
+        },
+        "wsCapabilitiesMs": {
+          "n": 15,
+          "p50": 0.18,
+          "p95": 0.24,
+          "mean": 0.19,
+          "std": 0.03,
+          "min": 0.16,
+          "max": 0.26,
+          "ci95": [
+            0.17,
+            0.21
+          ]
+        },
+        "observeUncachedMs": {
+          "n": 11,
+          "p50": 2.18,
+          "p95": 3.02,
+          "mean": 2.33,
+          "std": 0.42,
+          "min": 1.89,
+          "max": 3.15,
+          "ci95": [
+            2.05,
+            2.61
+          ]
+        },
+        "observeCacheHitMs": {
+          "n": 11,
+          "p50": 0.28,
+          "p95": 0.31,
+          "mean": 0.27,
+          "std": 0.03,
+          "min": 0.21,
+          "max": 0.31,
+          "ci95": [
+            0.25,
+            0.29
+          ]
+        },
+        "observeEtagNotModifiedMs": {
+          "n": 11,
+          "p50": 2.11,
+          "p95": 2.93,
+          "mean": 2.2,
+          "std": 0.41,
+          "min": 1.77,
+          "max": 3.17,
+          "ci95": [
+            1.92,
+            2.48
+          ]
+        },
+        "fullSnapshotBytes": 1227,
+        "etagNotModifiedSnapshotBytes": 0
+      }
+    },
+    "rtt_20ms": {
+      "rttMs": 20,
+      "chromeVersion": "153.0.8010.12",
+      "byConcurrency": {
+        "c1": {
+          "concurrency": 1,
+          "waves": 6,
+          "taskCount": 6,
+          "passed": 6,
+          "passRate": 1,
+          "isolationBlocked": null,
+          "waveLatencyMs": {
+            "n": 6,
+            "p50": 27.81,
+            "p95": 29.3,
+            "mean": 28.04,
+            "std": 0.88,
+            "min": 27.25,
+            "max": 29.55,
+            "ci95": [
+              27.11,
+              28.97
+            ]
+          },
+          "effectivePerTaskMs": 28.04,
+          "throughputTasksPerSec": 35.661,
+          "memoryBefore": {
+            "relayRssMb": 61.2,
+            "browserAndExtensionRssMb": 1092.3,
+            "browserProcessCount": 8,
+            "totalRssMb": 1153.5
+          },
+          "memoryAfter": {
+            "relayRssMb": 65.1,
+            "browserAndExtensionRssMb": 1095.5,
+            "browserProcessCount": 8,
+            "totalRssMb": 1160.6
+          }
+        },
+        "c4": {
+          "concurrency": 4,
+          "waves": 6,
+          "taskCount": 24,
+          "passed": 24,
+          "passRate": 1,
+          "isolationBlocked": true,
+          "waveLatencyMs": {
+            "n": 6,
+            "p50": 28,
+            "p95": 28.81,
+            "mean": 27.88,
+            "std": 0.83,
+            "min": 26.56,
+            "max": 28.97,
+            "ci95": [
+              27.01,
+              28.75
+            ]
+          },
+          "effectivePerTaskMs": 6.97,
+          "throughputTasksPerSec": 143.464,
+          "memoryBefore": {
+            "relayRssMb": 66.6,
+            "browserAndExtensionRssMb": 1539.8,
+            "browserProcessCount": 11,
+            "totalRssMb": 1606.4
+          },
+          "memoryAfter": {
+            "relayRssMb": 66.6,
+            "browserAndExtensionRssMb": 1548.3,
+            "browserProcessCount": 11,
+            "totalRssMb": 1614.9
+          }
+        },
+        "c8": {
+          "concurrency": 8,
+          "waves": 6,
+          "taskCount": 48,
+          "passed": 48,
+          "passRate": 1,
+          "isolationBlocked": true,
+          "waveLatencyMs": {
+            "n": 6,
+            "p50": 29.95,
+            "p95": 33.42,
+            "mean": 30.55,
+            "std": 2.35,
+            "min": 28.2,
+            "max": 33.48,
+            "ci95": [
+              28.08,
+              33.02
+            ]
+          },
+          "effectivePerTaskMs": 3.82,
+          "throughputTasksPerSec": 261.887,
+          "memoryBefore": {
+            "relayRssMb": 66.8,
+            "browserAndExtensionRssMb": 2128.1,
+            "browserProcessCount": 15,
+            "totalRssMb": 2194.9
+          },
+          "memoryAfter": {
+            "relayRssMb": 67.2,
+            "browserAndExtensionRssMb": 2142.3,
+            "browserProcessCount": 15,
+            "totalRssMb": 2209.5
+          }
+        },
+        "c12": {
+          "concurrency": 12,
+          "waves": 6,
+          "taskCount": 72,
+          "passed": 72,
+          "passRate": 1,
+          "isolationBlocked": true,
+          "waveLatencyMs": {
+            "n": 6,
+            "p50": 33.31,
+            "p95": 37.99,
+            "mean": 34.37,
+            "std": 2.53,
+            "min": 32.07,
+            "max": 38.52,
+            "ci95": [
+              31.72,
+              37.03
+            ]
+          },
+          "effectivePerTaskMs": 2.86,
+          "throughputTasksPerSec": 349.107,
+          "memoryBefore": {
+            "relayRssMb": 67.4,
+            "browserAndExtensionRssMb": 2711.3,
+            "browserProcessCount": 19,
+            "totalRssMb": 2778.7
+          },
+          "memoryAfter": {
+            "relayRssMb": 67.6,
+            "browserAndExtensionRssMb": 2732.8,
+            "browserProcessCount": 19,
+            "totalRssMb": 2800.4
+          }
+        },
+        "c16": {
+          "concurrency": 16,
+          "waves": 6,
+          "taskCount": 96,
+          "passed": 96,
+          "passRate": 1,
+          "isolationBlocked": true,
+          "waveLatencyMs": {
+            "n": 6,
+            "p50": 43.23,
+            "p95": 98.68,
+            "mean": 54.09,
+            "std": 30.63,
+            "min": 36.6,
+            "max": 116.11,
+            "ci95": [
+              21.93,
+              86.24
+            ]
+          },
+          "effectivePerTaskMs": 3.38,
+          "throughputTasksPerSec": 295.825,
+          "memoryBefore": {
+            "relayRssMb": 69.5,
+            "browserAndExtensionRssMb": 3299.3,
+            "browserProcessCount": 23,
+            "totalRssMb": 3368.8
+          },
+          "memoryAfter": {
+            "relayRssMb": 69.5,
+            "browserAndExtensionRssMb": 3330.7,
+            "browserProcessCount": 23,
+            "totalRssMb": 3400.2
+          }
+        }
+      },
+      "cacheBench": null
+    },
+    "rtt_80ms": {
+      "rttMs": 80,
+      "chromeVersion": "153.0.8010.12",
+      "byConcurrency": {
+        "c1": {
+          "concurrency": 1,
+          "waves": 6,
+          "taskCount": 6,
+          "passed": 6,
+          "passRate": 1,
+          "isolationBlocked": null,
+          "waveLatencyMs": {
+            "n": 6,
+            "p50": 87.91,
+            "p95": 88.73,
+            "mean": 87.64,
+            "std": 1.33,
+            "min": 85.18,
+            "max": 88.74,
+            "ci95": [
+              86.24,
+              89.04
+            ]
+          },
+          "effectivePerTaskMs": 87.64,
+          "throughputTasksPerSec": 11.41,
+          "memoryBefore": {
+            "relayRssMb": 61.3,
+            "browserAndExtensionRssMb": 1102.8,
+            "browserProcessCount": 8,
+            "totalRssMb": 1164.1
+          },
+          "memoryAfter": {
+            "relayRssMb": 61.6,
+            "browserAndExtensionRssMb": 1107.2,
+            "browserProcessCount": 8,
+            "totalRssMb": 1168.8
+          }
+        },
+        "c4": {
+          "concurrency": 4,
+          "waves": 6,
+          "taskCount": 24,
+          "passed": 24,
+          "passRate": 1,
+          "isolationBlocked": true,
+          "waveLatencyMs": {
+            "n": 6,
+            "p50": 87.95,
+            "p95": 88.94,
+            "mean": 87.84,
+            "std": 0.92,
+            "min": 86.73,
+            "max": 89.11,
+            "ci95": [
+              86.87,
+              88.8
+            ]
+          },
+          "effectivePerTaskMs": 21.96,
+          "throughputTasksPerSec": 45.54,
+          "memoryBefore": {
+            "relayRssMb": 66.5,
+            "browserAndExtensionRssMb": 1546,
+            "browserProcessCount": 11,
+            "totalRssMb": 1612.5
+          },
+          "memoryAfter": {
+            "relayRssMb": 66.6,
+            "browserAndExtensionRssMb": 1557.8,
+            "browserProcessCount": 11,
+            "totalRssMb": 1624.4
+          }
+        },
+        "c8": {
+          "concurrency": 8,
+          "waves": 6,
+          "taskCount": 48,
+          "passed": 48,
+          "passRate": 1,
+          "isolationBlocked": true,
+          "waveLatencyMs": {
+            "n": 6,
+            "p50": 91,
+            "p95": 92.4,
+            "mean": 90.98,
+            "std": 1.25,
+            "min": 89.05,
+            "max": 92.53,
+            "ci95": [
+              89.67,
+              92.29
+            ]
+          },
+          "effectivePerTaskMs": 11.37,
+          "throughputTasksPerSec": 87.935,
+          "memoryBefore": {
+            "relayRssMb": 67,
+            "browserAndExtensionRssMb": 2134.3,
+            "browserProcessCount": 15,
+            "totalRssMb": 2201.3
+          },
+          "memoryAfter": {
+            "relayRssMb": 67,
+            "browserAndExtensionRssMb": 2148.5,
+            "browserProcessCount": 15,
+            "totalRssMb": 2215.5
+          }
+        },
+        "c12": {
+          "concurrency": 12,
+          "waves": 6,
+          "taskCount": 72,
+          "passed": 72,
+          "passRate": 1,
+          "isolationBlocked": true,
+          "waveLatencyMs": {
+            "n": 6,
+            "p50": 94.46,
+            "p95": 95.64,
+            "mean": 94.27,
+            "std": 1.47,
+            "min": 92.15,
+            "max": 95.67,
+            "ci95": [
+              92.73,
+              95.82
+            ]
+          },
+          "effectivePerTaskMs": 7.86,
+          "throughputTasksPerSec": 127.289,
+          "memoryBefore": {
+            "relayRssMb": 67.2,
+            "browserAndExtensionRssMb": 2725.3,
+            "browserProcessCount": 19,
+            "totalRssMb": 2792.5
+          },
+          "memoryAfter": {
+            "relayRssMb": 67.3,
+            "browserAndExtensionRssMb": 2746,
+            "browserProcessCount": 19,
+            "totalRssMb": 2813.3
+          }
+        },
+        "c16": {
+          "concurrency": 16,
+          "waves": 6,
+          "taskCount": 96,
+          "passed": 96,
+          "passRate": 1,
+          "isolationBlocked": true,
+          "waveLatencyMs": {
+            "n": 6,
+            "p50": 98.97,
+            "p95": 107.75,
+            "mean": 100.34,
+            "std": 5.06,
+            "min": 96.07,
+            "max": 109.96,
+            "ci95": [
+              95.03,
+              105.65
+            ]
+          },
+          "effectivePerTaskMs": 6.27,
+          "throughputTasksPerSec": 159.453,
+          "memoryBefore": {
+            "relayRssMb": 67.7,
+            "browserAndExtensionRssMb": 3314.6,
+            "browserProcessCount": 23,
+            "totalRssMb": 3382.3
+          },
+          "memoryAfter": {
+            "relayRssMb": 67.7,
+            "browserAndExtensionRssMb": 3341.7,
+            "browserProcessCount": 23,
+            "totalRssMb": 3409.4
+          }
+        }
+      },
+      "cacheBench": null
+    }
+  }
+}

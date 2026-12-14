@@ -4,6 +4,7 @@ import {
   remoteHttpBase,
 } from "./remote-protocol.js";
 import { randomUUID } from "node:crypto";
+import { WebSocket } from "ws";
 import { isAutomationPath, isTaskRequest } from "../extension/protocol.js";
 
 export class BrowserRelayError extends Error {
@@ -97,6 +98,99 @@ export function createTransport({
     } finally {
       clearTimeout(timer);
       signal?.removeEventListener("abort", abort);
+    }
+  };
+  return request;
+}
+export function createWsTransport({
+  url = process.env.BROWSER_RELAY_URL || "http://127.0.0.1:18795",
+} = {}) {
+  const wsUrl = url.replace(/^http/i, "ws").replace(/\/$/, "") + "/ws";
+  let socket = null;
+  let connectPromise = null;
+  let nextId = 1;
+  const inflight = new Map();
+
+  const ensureOpen = () => {
+    if (socket && socket.readyState === WebSocket.OPEN) return Promise.resolve(socket);
+    if (connectPromise) return connectPromise;
+    connectPromise = new Promise((resolve, reject) => {
+      const ws = new WebSocket(wsUrl);
+      const timer = setTimeout(() => {
+        try { ws.terminate(); } catch {}
+        reject(new BrowserRelayError({ code: "ws_connect_timeout", message: "WS transport connect timeout" }));
+      }, 5000);
+      ws.once("open", () => {
+        clearTimeout(timer);
+        socket = ws;
+        ws.on("message", (raw) => {
+          let msg;
+          try { msg = JSON.parse(typeof raw === "string" ? raw : raw.toString()); } catch { return; }
+          const entry = inflight.get(msg.id);
+          if (!entry) return;
+          inflight.delete(msg.id);
+          clearTimeout(entry.timer);
+          if (msg.ok === false) {
+            entry.reject(new BrowserRelayError(msg.result || msg));
+          } else {
+            entry.resolve(msg.result);
+          }
+        });
+        ws.on("close", () => {
+          if (socket === ws) socket = null;
+          for (const [id, entry] of inflight) {
+            clearTimeout(entry.timer);
+            entry.reject(new BrowserRelayError({ code: "transport_closed", message: "WS transport closed" }));
+            inflight.delete(id);
+          }
+        });
+        ws.on("error", () => {});
+        resolve(ws);
+      });
+      ws.once("error", (err) => {
+        clearTimeout(timer);
+        reject(new BrowserRelayError({ code: "transport_error", message: err.message }));
+      });
+    }).finally(() => {
+      connectPromise = null;
+    });
+    return connectPromise;
+  };
+
+  const request = async (method, path, body, { signal, timeoutMs = 35000 } = {}) => {
+    const ws = await ensureOpen();
+    const id = nextId++;
+    return new Promise((resolve, reject) => {
+      const abort = () => {
+        inflight.delete(id);
+        clearTimeout(timer);
+        reject(new BrowserRelayError({ code: "request_cancelled", message: "Request cancelled" }));
+      };
+      if (signal?.aborted) return abort();
+      signal?.addEventListener("abort", abort, { once: true });
+      const timer = setTimeout(() => {
+        inflight.delete(id);
+        signal?.removeEventListener("abort", abort);
+        reject(new BrowserRelayError({ code: "request_timeout", message: "WS RPC request timed out" }));
+      }, timeoutMs);
+      inflight.set(id, {
+        resolve: (v) => {
+          signal?.removeEventListener("abort", abort);
+          resolve(v);
+        },
+        reject: (e) => {
+          signal?.removeEventListener("abort", abort);
+          reject(e);
+        },
+        timer,
+      });
+      ws.send(JSON.stringify({ id, method, path, body: body ?? {} }));
+    });
+  };
+  request.close = () => {
+    if (socket) {
+      try { socket.close(); } catch {}
+      socket = null;
     }
   };
   return request;
@@ -287,6 +381,14 @@ export function createBrowser({
     tab,
     open: async (url) =>
       tab((await request("POST", "/api/tabs/create", { url })).tabId),
+    batch: (requests, options = {}) =>
+      request("POST", "/api/batch", {
+        requests: requests.map((r) => ({
+          ...r,
+          body: r.body && typeof r.body === "object" ? { sessionId, ...r.body } : { sessionId },
+        })),
+        parallel: options.parallel !== false,
+      }),
     capabilities: () => request("GET", "/api/capabilities"),
     tasks: {
       get: async (id) =>

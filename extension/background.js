@@ -735,8 +735,12 @@ async function handleForwardCdpCommand(msg) {
     const url = typeof params?.url === 'string' ? params.url : 'about:blank'
     const tab = await chrome.tabs.create({ url, active: false })
     if (!tab.id) throw new Error('Failed to create tab')
-    await new Promise((r) => setTimeout(r, 100))
-    const attached = await attachTab(tab.id)
+    let attached
+    try { attached = await attachTab(tab.id) }
+    catch {
+      await new Promise((r) => setTimeout(r, 25))
+      attached = await attachTab(tab.id)
+    }
     return { targetId: attached.targetId, tabId: attached.tabId }
   }
 

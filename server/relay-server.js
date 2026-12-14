@@ -26,6 +26,7 @@ const PING_INTERVAL_MS = 5_000;
 const COMMAND_TIMEOUT_MS = 30_000;
 const EXTENSION_GRACE_MS = 20_000;
 const MAX_BODY_SIZE = 64 * 1024; // 64KB
+const MAX_BATCH_BODY_SIZE = 512 * 1024; // 512KB for /api/batch
 const MAX_CONSOLE_ENTRIES = 1_000;
 const MAX_DOWNLOAD_ENTRIES = 1_000;
 const MAX_NETWORK_ENTRIES = 1_000;
@@ -540,11 +541,11 @@ function elementNotFound(selector) {
   };
 }
 
-async function readBody(req) {
+async function readBody(req, maxSize = MAX_BODY_SIZE) {
   const chunks = []; let totalSize = 0;
   for await (const chunk of req) {
     totalSize += chunk.length;
-    if (totalSize > MAX_BODY_SIZE) throw new ApiError(413, "request_body_too_large", "Request body too large (max 64KB)");
+    if (totalSize > maxSize) throw new ApiError(413, "request_body_too_large", `Request body too large (max ${Math.round(maxSize / 1024)}KB)`);
     chunks.push(chunk);
   }
   const raw = Buffer.concat(chunks).toString("utf-8");
@@ -1201,7 +1202,7 @@ const server = createServer(async (req, res) => {
         await ensureExtension();
         if (executorInfo?.protocolVersion !== PROTOCOL_VERSION)
           throw new ApiError(409,'protocol_mismatch','The running Chrome extension does not advertise protocol 2. Reload the matching Browser Relay extension; restarting the daemon alone is insufficient.',{details:{requiredProtocol:PROTOCOL_VERSION,executor:executorInfo}});
-        const body = req.method === "POST" ? await readBody(req) : {};
+        const body = req.method === "POST" ? await readBody(req, path === "/api/batch" ? MAX_BATCH_BODY_SIZE : MAX_BODY_SIZE) : {};
         const taskRequest = isTaskRequest(req.method, path);
         const taskId = taskRequest ? (req.method === "GET" ? url.searchParams.get("taskId") : body.taskId) || `job_${randomUUID()}` : null;
         const sessionId = req.method === "GET" ? url.searchParams.get("sessionId") : body.sessionId;
@@ -1282,7 +1283,78 @@ const server = createServer(async (req, res) => {
 // ---------------------------------------------------------------------------
 const wss = new WebSocketServer({ noServer: true });
 const cdpWss = new WebSocketServer({ noServer: true, maxPayload: 16 * 1024 * 1024 });
+const clientWss = new WebSocketServer({ noServer: true, maxPayload: 4 * 1024 * 1024 });
 cdpWss.on("connection", (ws) => cdpBridge.connect(ws));
+
+clientWss.on("connection", (ws) => {
+  const inflight = new Map();
+  ws.on("message", async (raw) => {
+    let req;
+    try { req = JSON.parse(typeof raw === "string" ? raw : raw.toString()); }
+    catch { return; }
+    const id = req?.id;
+    const method = String(req?.method || "GET").toUpperCase();
+    const rawPath = String(req?.path || "");
+    const body = req?.body && typeof req.body === "object" ? req.body : {};
+    if (id === undefined || !rawPath.startsWith("/api/")) {
+      if (ws.readyState === WebSocket.OPEN)
+        ws.send(JSON.stringify({ id, ok: false, status: 400, code: "invalid_request", message: "Invalid WS RPC request" }));
+      return;
+    }
+    const url = new URL(rawPath, "http://relay.local");
+    const path = url.pathname;
+    try {
+      if (method === "GET" && path === "/api/debug") {
+        const result = { ok: true, version: RELAY_VERSION, host: RELAY_HOST, port: RELAY_PORT, connected: extensionConnected(), tabCount: connectedTargets.size, uptimeSeconds: Math.floor((Date.now() - serverStartTime) / 1000), commandsSent, executor: executorInfo, stale: executorStale() };
+        if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ id, ok: true, status: 200, result }));
+        return;
+      }
+      if (method === "GET" && path === "/api/tabs") {
+        const tabs = [];
+        for (const t of connectedTargets.values()) tabs.push({ id: t.tabId, title: t.targetInfo?.title || "", url: t.targetInfo?.url || "" });
+        if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ id, ok: true, status: 200, result: { ok: true, tabs } }));
+        return;
+      }
+      if (!isAutomationPath(path)) {
+        throw new ApiError(404, "endpoint_not_found", `WS RPC supports /api/tabs, /api/debug, and automation paths; got ${path}`);
+      }
+      await ensureExtension();
+      if (executorInfo?.protocolVersion !== PROTOCOL_VERSION)
+        throw new ApiError(409, "protocol_mismatch", "The running Chrome extension does not advertise protocol 2.");
+      const taskRequest = isTaskRequest(method, path);
+      const taskId = taskRequest ? (method === "GET" ? url.searchParams.get("taskId") : body.taskId) || `job_${randomUUID()}` : null;
+      const sessionId = method === "GET" ? url.searchParams.get("sessionId") : body.sessionId;
+      if (taskId) {
+        if (method === "GET") url.searchParams.set("taskId", taskId);
+        else body.taskId = taskId;
+        inflight.set(id, { taskId, sessionId });
+      }
+      const result = await sendToExtension("BrowserRelay.automation", { method, path: url.pathname + url.search, body });
+      inflight.delete(id);
+      if (ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({ id, ok: result?.ok !== false, status: result?.ok === false ? result.status || 400 : 200, result }));
+      }
+    } catch (err) {
+      inflight.delete(id);
+      if (ws.readyState === WebSocket.OPEN) {
+        const status = err instanceof ApiError ? err.status : 500;
+        const code = err instanceof ApiError ? err.code : "internal_error";
+        ws.send(JSON.stringify({ id, ok: false, status, code, message: err instanceof Error ? err.message : String(err) }));
+      }
+    }
+  });
+  ws.on("close", () => {
+    for (const { taskId, sessionId } of inflight.values()) {
+      void sendToExtension("BrowserRelay.automation", {
+        method: "POST",
+        path: `/api/tasks/${encodeURIComponent(taskId)}/cancel`,
+        body: { sessionId },
+      }).catch(() => {});
+    }
+    inflight.clear();
+  });
+  ws.on("error", () => {});
+});
 
 server.on("upgrade", (req, socket, head) => {
   const url = new URL(req.url || "/", `http://${req.headers.host || "localhost"}`);
@@ -1292,6 +1364,13 @@ server.on("upgrade", (req, socket, head) => {
     // Browser pages cannot open an unrestricted debugger WebSocket via Origin.
     if (req.headers.origin) { socket.write("HTTP/1.1 403 Forbidden\r\n\r\n"); socket.destroy(); return; }
     cdpWss.handleUpgrade(req,socket,head,(ws)=>cdpWss.emit("connection",ws,req));
+    return;
+  }
+
+  if (pathname === "/ws") {
+    // Reject browser-originated WebSockets to preserve local-only security boundary.
+    if (req.headers.origin) { socket.write("HTTP/1.1 403 Forbidden\r\n\r\n"); socket.destroy(); return; }
+    clientWss.handleUpgrade(req, socket, head, (ws) => clientWss.emit("connection", ws, req));
     return;
   }
 
