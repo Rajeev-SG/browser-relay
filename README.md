@@ -449,3 +449,5 @@ Load the local `extension/` directory from `chrome://extensions` in Developer mo
 ## License
 
 MIT
+
+Outcome contract: OUTCOME.md. Changes to it need a second reviewer.
