@@ -336,3 +336,19 @@ test('Should-fix: observe cache honours includeNodes and is invalidated by evalu
   assert.notEqual((await obs()).cached, true, 'a failed action invalidates the cache');
   assert.ok(axCalls > before);
 });
+
+test('Blocker 6: the interrupted action and expression asserts count as possible writes', async () => {
+  const { countMutations } = await import('../server/workflow.js');
+  const fill = { type: 'fill', target: { selector: '#a' }, text: 'x' };
+  const click = { type: 'click', target: { selector: '#b' } };
+  const jsAssert = { type: 'assert', expression: 'window.pay()' };
+  const cssAssert = { type: 'assert', target: { selector: '#ok' } };
+  // Click interrupted by a transport timeout may have been dispatched.
+  assert.equal(countMutations([click, cssAssert], 0, 'cdp_timeout'), 1);
+  // Target never resolved: nothing dispatched.
+  assert.equal(countMutations([click, cssAssert], 0, 'invalid_target'), 0);
+  assert.equal(countMutations([fill, jsAssert], 1, 'assertion_failed'), 1);
+  assert.equal(countMutations([cssAssert, jsAssert], 2), 1, 'expression asserts run page JavaScript');
+  assert.equal(countMutations([{ type: 'mystery' }], 1), 1, 'unknown types are not read-only');
+  assert.equal(countMutations([click], null), null);
+});

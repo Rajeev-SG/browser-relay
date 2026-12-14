@@ -252,7 +252,7 @@ export async function runAdaptiveTask({
       if (!outcome.completed || (parsed.done && !outcome.verified)) {
         lastError = `${actRes?.code || "unconfirmed"}: ${actRes?.message || "batch did not report a completed, verified task"}`;
         const done = actRes?.task?.completedActions ?? null;
-        if (countMutations(batchToRun, done) !== 0) traceComplete = false;
+        if (countMutations(batchToRun, done, actRes?.code) !== 0) traceComplete = false;
         const domNow = await request("POST", "/api/evaluate", { tabId, sessionId, expression: COMPACT_CONTROLS_JS }).catch(() => ({ value: null }));
         messages.push({
           role: "user",
@@ -278,7 +278,7 @@ export async function runAdaptiveTask({
     } catch (err) {
       browserTimeMs += performance.now() - tb0;
       lastError = `${err.code || "error"}: ${err.message}`;
-      if (countMutations(batchToRun, err.payload?.task?.completedActions ?? null) !== 0) traceComplete = false;
+      if (countMutations(batchToRun, err.payload?.task?.completedActions ?? null, err.code) !== 0) traceComplete = false;
       const domNow = await request("POST", "/api/evaluate", { tabId, sessionId, expression: COMPACT_CONTROLS_JS }).catch(() => ({ value: null }));
       messages.push({
         role: "user",

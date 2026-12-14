@@ -107,11 +107,25 @@ export function instantiateWorkflow(template, params = {}) {
   };
 }
 
-const READ_ONLY_ACTIONS = new Set(["wait", "assert"]);
-/** Mutating steps among the first `completed` actions; null when unknown. */
-export function countMutations(actions, completed) {
+// Failure codes the executor raises while resolving or checking a target,
+// before it dispatches anything, so the interrupted action had no effect.
+const NO_EFFECT_CODES = new Set([
+  "precondition_failed", "invalid_target", "element_not_found", "element_not_visible",
+  "element_disabled", "element_obscured", "not_editable", "not_select", "option_not_found",
+  "option_disabled", "not_multiple_select", "not_checkable", "wait_timeout", "assertion_failed",
+]);
+// Read-only only when declarative: an expression runs page JavaScript and an
+// unknown type may do anything, so both count as possible writes.
+const isReadOnly = (a) => (a?.type === "wait" || a?.type === "assert") && a.expression === undefined;
+/**
+ * Possible writes among the actions that ran. The interrupted action (index
+ * `completed`) counts too unless the failure code proves it never dispatched.
+ * Returns null when progress is unknown.
+ */
+export function countMutations(actions, completed, failureCode) {
   if (completed === null || completed === undefined || !Number.isFinite(completed)) return null;
-  return actions.slice(0, completed).filter((a) => !READ_ONLY_ACTIONS.has(a.type)).length;
+  const ran = completed < actions.length && !NO_EFFECT_CODES.has(failureCode) ? completed + 1 : completed;
+  return actions.slice(0, ran).filter((a) => !isReadOnly(a)).length;
 }
 
 /**
@@ -205,7 +219,7 @@ export function createWorkflowEngine({ request, sessionId = "workflow-engine" } 
           elapsedMs,
           completedActions,
           // null = unknown; the caller must assume the page may have changed.
-          mutatedActions: countMutations(combinedActions, completedActions),
+          mutatedActions: countMutations(combinedActions, completedActions, res?.code),
         };
       }
       st.successes++;
@@ -229,7 +243,7 @@ export function createWorkflowEngine({ request, sessionId = "workflow-engine" } 
         message: err.message || String(err),
         elapsedMs,
         completedActions: known,
-        mutatedActions: countMutations(combinedActions, known),
+        mutatedActions: countMutations(combinedActions, known, err.code),
         payload: err.payload,
       };
     }
