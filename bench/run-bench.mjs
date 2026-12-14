@@ -213,51 +213,58 @@ async function runParallelSuite({ gitRef, label, concurrencyList, taskCount, rtt
 
   try {
     for (const concurrency of concurrencyList) {
-      // Create `concurrency` isolated tabs and verify each has its own page handle
-      const pages = [env.page];
-      await env.page.goto(fastUrl, { waitUntil: "domcontentloaded" });
+      // Open `concurrency` isolated tabs via Browser Relay's own tab-create API
+      // (guarantees attachment on both v1.5.4 and rajeev/main without racing onUpdated).
+      await env.page.goto(fastUrl, { waitUntil: "load" });
+      const firstTab = await env.waitForTab((t) => t.url.startsWith(fixtureBaseUrl));
+      const createdTabIds = [firstTab.id];
       for (let i = 1; i < concurrency; i++) {
-        const p = await env.context.newPage();
-        await p.goto(fastUrl, { waitUntil: "domcontentloaded" });
-        pages.push(p);
+        const created = await env.request("POST", "/api/tabs/create", { url: fastUrl });
+        createdTabIds.push(created.tabId);
       }
 
-      // Wait until all tabs are attached in relay
-      let attachedTabs = [];
+      // Wait until all created pages finish loading in Playwright context
       const waitUntil = Date.now() + 15000;
+      let fixturePages = [];
       while (Date.now() < waitUntil) {
-        const tabs = await env.browser.tabs();
-        attachedTabs = tabs.filter((t) => t.url.startsWith(fixtureBaseUrl));
-        if (attachedTabs.length >= concurrency) break;
-        await new Promise((r) => setTimeout(r, 80));
+        fixturePages = env.context.pages().filter((p) => p.url().startsWith(fixtureBaseUrl));
+        if (fixturePages.length >= concurrency) {
+          const ready = await Promise.all(
+            fixturePages.map((p) => p.evaluate(() => document.readyState === "complete").catch(() => false)),
+          );
+          if (ready.every(Boolean)) break;
+        }
+        await new Promise((r) => setTimeout(r, 60));
       }
-      if (attachedTabs.length < concurrency) {
-        throw new Error(`Only ${attachedTabs.length}/${concurrency} tabs attached`);
+      if (fixturePages.length < concurrency) {
+        throw new Error(`Only ${fixturePages.length}/${concurrency} Playwright pages loaded`);
       }
 
-      // Map each relay tabId to its Playwright page by stamping a unique marker
-      const tabWorkers = [];
-      for (let i = 0; i < concurrency; i++) {
+      // Stamp a unique marker on each Playwright page and match each relay tabId to its exact page
+      for (let i = 0; i < fixturePages.length; i++) {
         const marker = `worker-${concurrency}-${i}`;
-        await pages[i].evaluate((m) => {
-          document.title = m;
+        await fixturePages[i].evaluate((m) => {
           window.__workerId = m;
         }, marker);
       }
-      // Match relay tabs by evaluating window.__workerId
-      for (const rt of attachedTabs.slice(0, concurrency)) {
+
+      const tabWorkers = [];
+      for (const tabId of createdTabIds) {
         const res = await env.request("POST", "/api/evaluate", {
-          tabId: rt.id,
+          tabId,
           expression: "window.__workerId",
         });
-        const idx = pages.findIndex((_, i) => `worker-${concurrency}-${i}` === res.value);
+        const idx = fixturePages.findIndex((_, i) => `worker-${concurrency}-${i}` === res.value);
         if (idx >= 0) {
           tabWorkers.push({
-            tabId: rt.id,
-            page: pages[idx],
+            tabId,
+            page: fixturePages[idx],
             sessionId: `par-s-${concurrency}-${idx}`,
           });
         }
+      }
+      if (tabWorkers.length < concurrency) {
+        throw new Error(`Matched only ${tabWorkers.length}/${concurrency} worker tabs`);
       }
 
       // Build `taskCount` uniquely parameterized tasks to prove tab isolation (no cross-tab bleed)
@@ -301,8 +308,8 @@ async function runParallelSuite({ gitRef, label, concurrencyList, taskCount, rtt
               errMsg = err?.message || String(err);
             }
             const elapsedMs = performance.now() - t0;
-            // Independent Playwright verification on the exact worker's page
-            const verdict = await invoiceTask.verify(worker.page, job.params);
+            // Independent Playwright verification on the exact worker's page (tab-isolated sessionStorage + DOM)
+            const verdict = await invoiceTask.verify(worker.page, job.params, { tabIsolated: true });
             perTask.push({
               idx: job.idx,
               tabId: worker.tabId,
@@ -322,8 +329,8 @@ async function runParallelSuite({ gitRef, label, concurrencyList, taskCount, rtt
       for (const w of tabWorkers) {
         await env.request("POST", "/api/sessions", { sessionId: w.sessionId, action: "stop" }).catch(() => {});
       }
-      for (let i = 1; i < pages.length; i++) {
-        await pages[i].close().catch(() => {});
+      for (const w of tabWorkers) {
+        if (w.page !== env.page) await env.request("POST", "/api/tabs/close", { tabId: w.tabId }).catch(() => {});
       }
 
       results[`c${concurrency}`] = {
@@ -551,6 +558,12 @@ async function main() {
     liveReadOnly: [],
   };
 
+  await mkdir(RESULTS_DIR, { recursive: true });
+  const outPath = resolve(RESULTS_DIR, opts.out);
+  const checkpoint = async () => {
+    await writeFile(outPath, JSON.stringify(report, null, 2) + "\n", "utf8");
+  };
+
   try {
     for (const spec of opts.builds) {
       const [label, gitRef] = spec.includes(":") ? spec.split(":") : [spec, spec];
@@ -566,6 +579,7 @@ async function main() {
             runs: opts.runs,
             fixtureBaseUrl: fixtures.baseUrl,
           });
+          await checkpoint();
         }
       }
       if (opts.modes.includes("parallel")) {
@@ -578,6 +592,7 @@ async function main() {
           rttMs: 0,
           fixtureBaseUrl: fixtures.baseUrl,
         });
+        await checkpoint();
       }
       if (opts.modes.includes("llm")) {
         console.error(`[bench] llm build=${label} (${gitRef}) runs=${opts.llmRuns}`);
@@ -589,16 +604,16 @@ async function main() {
           rttMs: 0,
           fixtureBaseUrl: fixtures.baseUrl,
         });
+        await checkpoint();
       }
       if (opts.includeLive) {
         console.error(`[bench] live-readonly build=${label} (${gitRef})`);
         report.liveReadOnly.push(await runLiveReadOnlyCheck(gitRef, label));
+        await checkpoint();
       }
     }
 
-    await mkdir(RESULTS_DIR, { recursive: true });
-    const outPath = resolve(RESULTS_DIR, opts.out);
-    await writeFile(outPath, JSON.stringify(report, null, 2) + "\n", "utf8");
+    await checkpoint();
     console.log(JSON.stringify({ outPath, builds: opts.builds, modes: opts.modes }, null, 2));
   } finally {
     await fixtures.close();

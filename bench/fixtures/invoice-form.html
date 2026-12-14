@@ -46,6 +46,7 @@
         $('#status').textContent = result;
         $('#status').dataset.ready = 'true';
         localStorage.setItem('invoice-last-search', result);
+        sessionStorage.setItem('invoice-last-search', result);
       };
       if (delayMs <= 0) finish();
       else setTimeout(finish, delayMs);

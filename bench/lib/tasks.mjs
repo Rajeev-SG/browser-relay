@@ -13,17 +13,22 @@ export const DEV_TASKS = [
       'Fill Search with "invoice", select Owner "alice", check "Active only", click "Search records", wait until #status has data-ready="true" showing "Found: invoice / alice / active".',
     reset: async (page, url) => {
       await page.goto(url, { waitUntil: "domcontentloaded" });
-      await page.evaluate(() => localStorage.removeItem("invoice-last-search"));
+      await page.evaluate(() => {
+        localStorage.removeItem("invoice-last-search");
+        sessionStorage.removeItem("invoice-last-search");
+      });
     },
-    verify: async (page, params = { query: "invoice", owner: "alice", active: true }) => {
+    verify: async (page, params = { query: "invoice", owner: "alice", active: true }, { tabIsolated = false } = {}) => {
       const expected = `Found: ${params.query} / ${params.owner} / ${params.active ? "active" : "all"}`;
       const state = await page.evaluate(() => ({
         statusText: document.querySelector("#status")?.textContent?.trim() || "",
         ready: document.querySelector("#status")?.dataset?.ready || "",
         saved: localStorage.getItem("invoice-last-search") || "",
+        tabSaved: sessionStorage.getItem("invoice-last-search") || "",
       }));
+      const persistedOk = tabIsolated ? state.tabSaved === expected : (state.saved === expected && state.tabSaved === expected);
       return {
-        pass: state.statusText === expected && state.ready === "true" && state.saved === expected,
+        pass: state.statusText === expected && state.ready === "true" && persistedOk,
         expected,
         observed: state,
       };
