@@ -1,7 +1,7 @@
 import { createTaskQueue, TaskError, checkCancelled, pause } from "./tasks.js";
 import { observationRecords, textPage } from "./observations.js";
 import { createSessions } from "./sessions.js";
-import { PROTOCOL_VERSION, FEATURES, isAutomationPath } from "./protocol.js";
+import { PROTOCOL_VERSION, FEATURES, isAutomationPath, isTaskRequest } from "./protocol.js";
 
 const valueOf = (v) => v?.value;
 const compact = (s, n = 180) =>
@@ -201,6 +201,29 @@ export function createAutomation({
     onEvent: onSessionEvent,
   });
   const heldInputs = new Map();
+  // Batch task id -> its child jobs, so cancelling a batch reaches every child
+  // and its status reports how far it got.
+  const batches = new Map();
+  const publicBatch = (b) => ({
+    id: b.id,
+    kind: "batch",
+    sessionId: b.sessionId,
+    status: b.status,
+    createdAt: b.createdAt,
+    finishedAt: b.finishedAt,
+    completedActions: b.children.filter((c) => c.status === "succeeded").length,
+    children: b.children.map((c) => ({ ...c })),
+    ...(b.error ? { error: b.error } : {}),
+  });
+  function cancelBatch(b, reason = "task_cancelled") {
+    if (b.finishedAt) return false;
+    b.cancelled = reason;
+    for (const child of b.children)
+      if (child.taskId && ["pending", "running"].includes(child.status)) {
+        try { queue.cancel(child.taskId, reason, b.sessionId); } catch {}
+      }
+    return true;
+  }
   const signals = new Map(),
     jobOrigins = new Map(),
     sessionOrigins = new Map();
@@ -2003,6 +2026,16 @@ export function createAutomation({
       return { ok: true, claim: publicClaim(claim) };
     }
     const taskMatch = p.match(/^\/api\/tasks\/([^/]+)(\/cancel)?$/);
+    if (taskMatch && batches.has(taskMatch[1])) {
+      const b = batches.get(taskMatch[1]);
+      if (b.sessionId && b.sessionId !== sessionId)
+        fail("task_owned", "Task belongs to another session", 409);
+      if (method === "POST" && taskMatch[2]) {
+        const requested = cancelBatch(b);
+        return { ok: true, task: { ...publicBatch(b), cancellationRequested: requested } };
+      }
+      return { ok: true, task: publicBatch(b) };
+    }
     if (taskMatch) {
       let task;
       try {
@@ -2120,29 +2153,72 @@ export function createAutomation({
       const requests = body.requests;
       if (!Array.isArray(requests) || !requests.length || requests.length > 64)
         fail("invalid_request", "requests must contain 1–64 sub-requests");
+      const batchId = body.taskId || `job_${crypto.randomUUID()}`;
+      if (!/^job_[\w-]{36}$/.test(batchId)) fail("invalid_task_id", "Invalid task id");
+      if (batches.has(batchId))
+        fail("duplicate_task", "Task id already exists; inspect its result instead of replaying actions", 409);
+      let preCancelled;
+      try { preCancelled = queue.get(batchId); } catch {}
+      if (preCancelled?.status === "cancelled")
+        fail("task_cancelled", "This request was cancelled before execution", 409);
+      const batch = {
+        id: batchId,
+        sessionId,
+        status: "running",
+        createdAt: Date.now(),
+        children: requests.map((sub, index) => ({ id: sub?.id ?? index, taskId: null, status: "pending" })),
+      };
+      batches.set(batchId, batch);
+      while (batches.size > 200) {
+        const [oldId, old] = batches.entries().next().value;
+        if (!old.finishedAt) break;
+        batches.delete(oldId);
+      }
       const runOne = async (sub, index) => {
+        const child = batch.children[index];
+        if (batch.cancelled) {
+          child.status = "skipped";
+          return { id: child.id, ok: false, status: 409, code: batch.cancelled, message: "Batch cancelled before this request ran", skipped: true };
+        }
         if (!sub || typeof sub !== "object" || typeof sub.path !== "string")
           return { id: sub?.id ?? index, ok: false, status: 400, code: "invalid_request", message: "Each batch entry requires a path" };
         const subPath = new URL(sub.path, "http://relay.local").pathname;
         if (subPath === "/api/batch" || !isAutomationPath(subPath))
           return { id: sub.id ?? index, ok: false, status: 400, code: "invalid_request", message: `Unsupported batch path: ${subPath}` };
         const subMethod = String(sub.method || "POST").toUpperCase();
-        const subBody = sub.body && typeof sub.body === "object" ? sub.body : {};
+        let subBody = sub.body && typeof sub.body === "object" ? sub.body : {};
+        let subUrl = sub.path;
+        if (isTaskRequest(subMethod, subPath)) {
+          // Every child gets a task id up front so a batch cancel can reach
+          // it whether it is queued, running or not yet submitted.
+          const q = new URL(sub.path, "http://relay.local");
+          const given = subMethod === "GET" ? q.searchParams.get("taskId") : subBody.taskId;
+          child.taskId = given || `job_${crypto.randomUUID()}`;
+          if (subMethod === "GET") {
+            q.searchParams.set("taskId", child.taskId);
+            subUrl = q.pathname + q.search;
+          } else subBody = { ...subBody, taskId: child.taskId };
+        }
+        child.status = "running";
         try {
-          const result = await request(subMethod, sub.path, subBody, transport);
+          const result = await request(subMethod, subUrl, subBody, transport);
+          child.status = result?.ok === false ? (result?.task?.status === "cancelled" ? "cancelled" : "failed") : "succeeded";
           return {
-            id: sub.id ?? index,
+            id: child.id,
             ok: result?.ok !== false,
             status: result?.ok === false ? result.status || 400 : 200,
+            ...(child.taskId ? { taskId: child.taskId } : {}),
             result,
           };
         } catch (error) {
+          child.status = error.code === "task_cancelled" || batch.cancelled ? "cancelled" : "failed";
           return {
-            id: sub.id ?? index,
+            id: child.id,
             ok: false,
             status: error.status || 500,
             code: error.code || "automation_failed",
             message: error.message || String(error),
+            ...(child.taskId ? { taskId: child.taskId } : {}),
           };
         }
       };
@@ -2154,11 +2230,18 @@ export function createAutomation({
             for (let i = 0; i < requests.length; i++) out.push(await runOne(requests[i], i));
             return out;
           })();
+      batch.finishedAt = Date.now();
+      batch.status = batch.cancelled ? "cancelled" : results.every((r) => r.ok) ? "completed" : "failed";
+      if (batch.cancelled)
+        batch.error = { code: batch.cancelled, message: "Batch cancelled; completed requests were not undone", status: 409 };
       return {
-        ok: results.every((r) => r.ok),
+        ok: !batch.cancelled && results.every((r) => r.ok),
+        ...(batch.cancelled ? { code: batch.cancelled, status: 409, message: batch.error.message } : {}),
+        taskId: batchId,
         count: results.length,
         succeeded: results.filter((r) => r.ok).length,
         results,
+        task: publicBatch(batch),
       };
     }
     if (p === "/api/actions" && method === "POST") {

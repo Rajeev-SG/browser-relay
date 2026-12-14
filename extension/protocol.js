@@ -1,7 +1,7 @@
 export const PROTOCOL_VERSION = 2;
 export const isTaskRequest = (method, path) =>
   ["/api/read", "/api/observe"].includes(path) ||
-  (method === "POST" && ["/api/actions", "/api/evaluate", "/api/tabs/focus"].includes(path));
+  (method === "POST" && ["/api/actions", "/api/evaluate", "/api/tabs/focus", "/api/batch"].includes(path));
 export const FEATURES = [
   "observe",
   "read",

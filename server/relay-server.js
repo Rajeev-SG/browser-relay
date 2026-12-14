@@ -1325,6 +1325,14 @@ const cdpWss = new WebSocketServer({ noServer: true, maxPayload: 16 * 1024 * 102
 const clientWss = new WebSocketServer({ noServer: true, maxPayload: 4 * 1024 * 1024 });
 cdpWss.on("connection", (ws) => cdpBridge.connect(ws));
 
+function cancelExtensionTask(taskId, sessionId) {
+  void sendToExtension("BrowserRelay.automation", {
+    method: "POST",
+    path: `/api/tasks/${encodeURIComponent(taskId)}/cancel`,
+    body: { sessionId },
+  }).catch(() => {});
+}
+
 clientWss.on("connection", (ws) => {
   const inflight = new Map();
   ws.on("message", async (raw) => {
@@ -1371,25 +1379,23 @@ clientWss.on("connection", (ws) => {
       const result = await sendToExtension("BrowserRelay.automation", { method, path: url.pathname + url.search, body });
       inflight.delete(id);
       if (ws.readyState === WebSocket.OPEN) {
-        ws.send(JSON.stringify({ id, ok: result?.ok !== false, status: result?.ok === false ? result.status || 400 : 200, result }));
+        ws.send(JSON.stringify({ id, ok: result?.ok !== false, status: result?.ok === false ? result.status || 400 : 200, ...(taskId ? { taskId } : {}), result }));
       }
     } catch (err) {
+      const entry = inflight.get(id);
       inflight.delete(id);
+      // Same contract as HTTP: a relay-side failure or timeout must not leave
+      // the browser task running behind the caller's back.
+      if (entry) cancelExtensionTask(entry.taskId, entry.sessionId);
       if (ws.readyState === WebSocket.OPEN) {
         const status = err instanceof ApiError ? err.status : 500;
         const code = err instanceof ApiError ? err.code : "internal_error";
-        ws.send(JSON.stringify({ id, ok: false, status, code, message: err instanceof Error ? err.message : String(err) }));
+        ws.send(JSON.stringify({ id, ok: false, status, code, message: err instanceof Error ? err.message : String(err), ...(entry ? { taskId: entry.taskId, cancellationRequested: true } : {}) }));
       }
     }
   });
   ws.on("close", () => {
-    for (const { taskId, sessionId } of inflight.values()) {
-      void sendToExtension("BrowserRelay.automation", {
-        method: "POST",
-        path: `/api/tasks/${encodeURIComponent(taskId)}/cancel`,
-        body: { sessionId },
-      }).catch(() => {});
-    }
+    for (const { taskId, sessionId } of inflight.values()) cancelExtensionTask(taskId, sessionId);
     inflight.clear();
   });
   ws.on("error", () => {});

@@ -128,21 +128,16 @@ export function createWsTransport({
           try { msg = JSON.parse(typeof raw === "string" ? raw : raw.toString()); } catch { return; }
           const entry = inflight.get(msg.id);
           if (!entry) return;
-          inflight.delete(msg.id);
-          clearTimeout(entry.timer);
           if (msg.ok === false) {
-            entry.reject(new BrowserRelayError(msg.result || msg));
+            entry.reject(new BrowserRelayError({ ...(msg.result || msg), ...(msg.taskId ? { taskId: msg.taskId } : {}) }));
           } else {
             entry.resolve(msg.result);
           }
         });
         ws.on("close", () => {
           if (socket === ws) socket = null;
-          for (const [id, entry] of inflight) {
-            clearTimeout(entry.timer);
+          for (const entry of [...inflight.values()])
             entry.reject(new BrowserRelayError({ code: "transport_closed", message: "WS transport closed" }));
-            inflight.delete(id);
-          }
         });
         ws.on("error", () => {});
         resolve(ws);
@@ -157,35 +152,66 @@ export function createWsTransport({
     return connectPromise;
   };
 
-  const request = async (method, path, body, { signal, timeoutMs = 35000 } = {}) => {
-    const ws = await ensureOpen();
+  const rpc = (ws, method, path, body, { signal, timeoutMs = 35000 } = {}) => {
     const id = nextId++;
     return new Promise((resolve, reject) => {
-      const abort = () => {
+      let timer;
+      const settle = (fn, value) => {
+        if (!inflight.has(id) && timer === undefined) return;
         inflight.delete(id);
         clearTimeout(timer);
-        reject(new BrowserRelayError({ code: "request_cancelled", message: "Request cancelled" }));
+        timer = undefined;
+        signal?.removeEventListener("abort", onAbort);
+        fn(value);
       };
-      if (signal?.aborted) return abort();
-      signal?.addEventListener("abort", abort, { once: true });
-      const timer = setTimeout(() => {
-        inflight.delete(id);
-        signal?.removeEventListener("abort", abort);
-        reject(new BrowserRelayError({ code: "request_timeout", message: "WS RPC request timed out" }));
-      }, timeoutMs);
-      inflight.set(id, {
-        resolve: (v) => {
-          signal?.removeEventListener("abort", abort);
-          resolve(v);
-        },
-        reject: (e) => {
-          signal?.removeEventListener("abort", abort);
-          reject(e);
-        },
-        timer,
-      });
-      ws.send(JSON.stringify({ id, method, path, body: body ?? {} }));
+      const onAbort = () => settle(reject, new BrowserRelayError({ code: "request_cancelled", message: "Request cancelled" }));
+      if (signal?.aborted) return reject(new BrowserRelayError({ code: "request_cancelled", message: "Request cancelled" }));
+      timer = setTimeout(() => settle(reject, new BrowserRelayError({ code: "request_timeout", message: "WS RPC request timed out" })), timeoutMs);
+      signal?.addEventListener("abort", onAbort, { once: true });
+      inflight.set(id, { resolve: (v) => settle(resolve, v), reject: (e) => settle(reject, e) });
+      try { ws.send(JSON.stringify({ id, method, path, body: body ?? {} })); }
+      catch (error) { settle(reject, new BrowserRelayError({ code: "transport_error", message: error.message })); }
     });
+  };
+
+  const request = async (method, path, body, { signal, timeoutMs = 35000 } = {}) => {
+    if (signal?.aborted) throw new BrowserRelayError({ code: "request_cancelled", message: "Request cancelled" });
+    const query = new URL(path, "http://relay.local");
+    let taskId, sessionId;
+    if (isTaskRequest(method, query.pathname)) {
+      taskId = (method === "GET" ? query.searchParams.get("taskId") : body?.taskId) || `job_${randomUUID()}`;
+      sessionId = (method === "GET" ? query.searchParams.get("sessionId") : body?.sessionId) || undefined;
+      if (method === "GET") {
+        query.searchParams.set("taskId", taskId);
+        path = query.pathname + query.search;
+      } else body = { ...body, taskId };
+    }
+    const ws = await ensureOpen();
+    try {
+      return await rpc(ws, method, path, body, { signal, timeoutMs });
+    } catch (error) {
+      if (!taskId || !["request_cancelled", "request_timeout"].includes(error.code)) throw error;
+      // Dropping the waiter does not stop Chrome. Cancel the task (and, for
+      // a batch, its children) and hand back how far it got.
+      let task, cancellationError;
+      try {
+        ({ task } = await rpc(socket && socket.readyState === WebSocket.OPEN ? socket : await ensureOpen(), "POST",
+          `/api/tasks/${encodeURIComponent(taskId)}/cancel`, { sessionId }, { timeoutMs: 2500 }));
+      } catch (cancelError) {
+        cancellationError = cancelError.code || "transport_error";
+      }
+      throw new BrowserRelayError({
+        ok: false,
+        code: error.code,
+        message: error.message,
+        retryable: false,
+        taskId,
+        sessionId,
+        task,
+        cancellationRequested: !!task,
+        cancellationError,
+      });
+    }
   };
   request.close = () => {
     if (socket) {

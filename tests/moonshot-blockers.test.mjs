@@ -110,3 +110,74 @@ test('Blocker 2: an unconfirmed stop (page tampered with the hook) holds the tab
   finishProgram({ result: { value: { ok: false, results: [] } } });
   await next;
 });
+
+test('Blocker 3: cancelling a batch task cancels its child jobs and reports partial progress', async () => {
+  const { createAutomation } = await import('../extension/automation.js');
+  const executor = createAutomation({
+    resolveTab: async () => 1,
+    send: async (_tab, method, params) => {
+      // The first child's evaluate hangs until it is cancelled.
+      if (method === 'Runtime.evaluate' && params.expression === 'hang') return new Promise(() => {});
+      if (method === 'Runtime.evaluate') return { result: { value: 1 } };
+      return {};
+    },
+  });
+  const batchId = `job_${crypto.randomUUID()}`;
+  const pending = executor.request('POST', '/api/batch', {
+    taskId: batchId, sessionId: 's1', parallel: false,
+    requests: [
+      { id: 'a', method: 'POST', path: '/api/evaluate', body: { tabId: 't_AAAAAAAAAA', sessionId: 's1', expression: 'hang' } },
+      { id: 'b', method: 'POST', path: '/api/evaluate', body: { tabId: 't_AAAAAAAAAA', sessionId: 's1', expression: '2' } },
+    ],
+  });
+  await new Promise((r) => setTimeout(r, 30));
+  const status = await executor.request('GET', `/api/tasks/${batchId}?sessionId=s1`);
+  assert.equal(status.task.kind, 'batch');
+  assert.equal(status.task.children[0].status, 'running');
+  const cancel = await executor.request('POST', `/api/tasks/${batchId}/cancel`, { sessionId: 's1' });
+  assert.equal(cancel.task.cancellationRequested, true);
+  const result = await Promise.race([pending, new Promise((_, rej) => setTimeout(() => rej(new Error('batch kept running')), 2000))]);
+  assert.equal(result.ok, false);
+  assert.equal(result.code, 'task_cancelled');
+  assert.equal(result.taskId, batchId);
+  assert.equal(result.results[0].ok, false);
+  assert.match(result.results[0].taskId, /^job_/);
+  assert.equal(result.results[1].skipped, true, 'later children are not started');
+  assert.deepEqual(result.task.children.map((c) => c.status), ['cancelled', 'skipped']);
+});
+
+test('Blocker 3: WS SDK cancels server-side work on abort and timeout; pre-aborted signals reject cleanly', async (t) => {
+  const { startRelay, connectExecutor } = await import('./helpers/relay-harness.mjs');
+  const { createWsTransport } = await import('../server/sdk.js');
+  const relay = await startRelay(t);
+  const ext = await connectExecutor(t, relay.port, async (method, path) => {
+    if (path === '/api/actions') return new Promise(() => {});
+    if (path === '/api/evaluate') throw new Error('executor exploded');
+    if (path.endsWith('/cancel')) return { ok: true, task: { status: 'cancelled', completedActions: 1 } };
+    return { ok: true };
+  });
+  const ws = createWsTransport({ url: `http://127.0.0.1:${relay.port}` });
+  t.after(() => ws.close());
+  const body = { tabId: 't_AAAAAAAAAA', sessionId: 's1', actions: [{ type: 'key', key: 'Enter' }] };
+
+  await assert.rejects(ws('POST', '/api/actions', body, { signal: AbortSignal.abort() }), (e) => e.code === 'request_cancelled');
+
+  const timedOut = await ws('POST', '/api/actions', body, { timeoutMs: 100 }).catch((e) => e);
+  assert.equal(timedOut.code, 'request_timeout');
+  assert.match(timedOut.payload.taskId, /^job_/);
+  assert.equal(timedOut.payload.task.completedActions, 1, 'partial progress returned');
+  assert.ok(ext.calls.some((c) => c.path === `/api/tasks/${timedOut.payload.taskId}/cancel`));
+
+  const controller = new AbortController();
+  const aborted = ws('POST', '/api/actions', body, { signal: controller.signal }).catch((e) => e);
+  setTimeout(() => controller.abort(), 50);
+  const abortErr = await aborted;
+  assert.equal(abortErr.code, 'request_cancelled');
+  assert.ok(ext.calls.some((c) => c.path === `/api/tasks/${abortErr.payload.taskId}/cancel`));
+
+  // A relay-side failure cancels the task instead of leaving it running.
+  const failed = await ws('POST', '/api/evaluate', { tabId: 't_AAAAAAAAAA', sessionId: 's1', expression: '1' }).catch((e) => e);
+  assert.ok(failed instanceof Error);
+  const { waitFor } = await import('./helpers/relay-harness.mjs');
+  await waitFor(() => ext.calls.some((c) => c.path === `/api/tasks/${failed.payload.taskId}/cancel`));
+});
