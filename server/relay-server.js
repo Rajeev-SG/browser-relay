@@ -1149,6 +1149,31 @@ async function handleDownloadsClear(_req, res) {
   jsonResponse(res, 200, { ok: true, cleared });
 }
 
+
+// Browser pages can send "simple" cross-origin requests that CORS hides from
+// the page but the relay would still execute. Only originless local clients
+// (CLI, SDK, MCP) and the connected Browser Relay extension may reach /api/*,
+// and every POST must declare a JSON body so forms cannot forge one.
+function trustedExtensionOrigin(origin) {
+  if (!origin.startsWith("chrome-extension://")) return false;
+  const runtimeId = executorInfo?.runtimeId;
+  return !runtimeId || origin === `chrome-extension://${runtimeId}`;
+}
+function untrustedApiRequest(req) {
+  const origin = req.headers.origin;
+  if (typeof origin === "string" && origin !== "" && !trustedExtensionOrigin(origin))
+    return new ApiError(403, "forbidden_origin", "Browser pages may not call the Browser Relay API", { details: { origin } });
+  const site = req.headers["sec-fetch-site"];
+  if (!origin && (site === "cross-site" || site === "same-site"))
+    return new ApiError(403, "forbidden_origin", "Cross-site browser requests may not call the Browser Relay API");
+  if (req.method === "POST" || req.method === "PUT" || req.method === "PATCH" || req.method === "DELETE") {
+    const type = String(req.headers["content-type"] || "").split(";")[0].trim().toLowerCase();
+    if (type !== "application/json")
+      return new ApiError(415, "unsupported_media_type", "Browser Relay API writes require Content-Type: application/json");
+  }
+  return null;
+}
+
 // ---------------------------------------------------------------------------
 // HTTP Server
 // ---------------------------------------------------------------------------
@@ -1165,14 +1190,24 @@ const server = createServer(async (req, res) => {
   if (req.method === "HEAD" && path === "/") { res.writeHead(200); res.end(); return; }
   if (req.method === "GET" && path === "/") { res.writeHead(200, { "Content-Type": "text/plain" }); res.end("OK"); return; }
 
-  // CORS for chrome-extension:// origins
+  // CORS & Origin guard: only trusted chrome-extension:// origins may make browser requests.
   const origin = req.headers.origin;
-  if (typeof origin === "string" && origin.startsWith("chrome-extension://")) {
+  const isTrustedExtensionOrigin = typeof origin === "string" && origin.startsWith("chrome-extension://");
+  const secFetchSite = typeof req.headers["sec-fetch-site"] === "string" ? req.headers["sec-fetch-site"].toLowerCase() : "";
+  if (isTrustedExtensionOrigin) {
     res.setHeader("Access-Control-Allow-Origin", origin);
     res.setHeader("Vary", "Origin");
   }
   if (req.method === "OPTIONS") {
-    res.writeHead(204, { "Access-Control-Allow-Origin": origin || "*", "Access-Control-Allow-Methods": "GET, POST, HEAD, OPTIONS", "Access-Control-Allow-Headers": "content-type", "Access-Control-Max-Age": "86400" });
+    if (origin && !isTrustedExtensionOrigin) {
+      return errorResponse(res, 403, "Untrusted browser Origin", { code: "untrusted_origin" });
+    }
+    res.writeHead(204, {
+      ...(isTrustedExtensionOrigin ? { "Access-Control-Allow-Origin": origin, Vary: "Origin" } : {}),
+      "Access-Control-Allow-Methods": "GET, POST, HEAD, OPTIONS",
+      "Access-Control-Allow-Headers": "content-type",
+      "Access-Control-Max-Age": "86400",
+    });
     res.end(); return;
   }
 
@@ -1197,7 +1232,22 @@ const server = createServer(async (req, res) => {
 
   // All /api/* routes
   if (path.startsWith("/api/")) {
+    const rejection = untrustedApiRequest(req);
+    if (rejection) {
+      LOG.warn("http.rejected", { method: req.method, path, code: rejection.code });
+      return writeError(res, rejection);
+    }
+    // Reject untrusted browser Origin or cross-site fetches before reading body or dispatching.
+    if ((typeof origin === "string" && !isTrustedExtensionOrigin) || (secFetchSite === "cross-site" && !isTrustedExtensionOrigin)) {
+      return errorResponse(res, 403, "Untrusted browser Origin", { code: "untrusted_origin" });
+    }
     if (isAutomationPath(path)) {
+      if (req.method === "POST") {
+        const contentType = String(req.headers["content-type"] || "").trim();
+        if (!/^application\/(?:[\w.+-]+\+)?json(?:\s*;|$)/i.test(contentType)) {
+          return errorResponse(res, 415, "Content-Type must be application/json", { code: "unsupported_media_type" });
+        }
+      }
       try {
         await ensureExtension();
         if (executorInfo?.protocolVersion !== PROTOCOL_VERSION)
