@@ -122,19 +122,18 @@ function createDelayProxy(targetPort, rttMs) {
     sockets.add(upstream);
     const half = rttMs / 2;
     for (const [from, to] of [[downstream, upstream], [upstream, downstream]]) {
-      // Preserve in-order delivery per direction using a small queue
-      let chain = Promise.resolve();
+      // True delay line: each packet experiences `rttMs / 2` one-way propagation delay
+      // without artificially serializing concurrent frames, while preserving FIFO order.
+      let lastDeliverAt = 0;
       from.on("data", (chunk) => {
         const copy = Buffer.from(chunk);
-        chain = chain.then(
-          () =>
-            new Promise((r) => {
-              setTimeout(() => {
-                if (!to.destroyed) to.write(copy);
-                r();
-              }, half);
-            }),
-        );
+        const now = performance.now();
+        const deliverAt = Math.max(lastDeliverAt, now + half);
+        lastDeliverAt = deliverAt;
+        const delay = Math.max(0, deliverAt - now);
+        setTimeout(() => {
+          if (!to.destroyed) to.write(copy);
+        }, delay);
       });
       from.on("error", () => to.destroy());
       from.on("close", () => {
