@@ -31,6 +31,8 @@ export const FEATURES = [
   "batch",
   "observe-cache",
   "ws-rpc",
+  // /api/actions honours expectUrl (a page precondition checked before any step).
+  "expect-url",
 ];
 export const isAutomationPath = (path) =>
   [

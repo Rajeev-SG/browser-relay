@@ -1257,6 +1257,7 @@ const server = createServer(async (req, res) => {
         if (executorInfo?.protocolVersion !== PROTOCOL_VERSION)
           throw new ApiError(409,'protocol_mismatch','The running Chrome extension does not advertise protocol 2. Reload the matching Browser Relay extension; restarting the daemon alone is insufficient.',{details:{requiredProtocol:PROTOCOL_VERSION,executor:executorInfo}});
         const body = req.method === "POST" ? await readBody(req, path === "/api/batch" ? MAX_BATCH_BODY_SIZE : MAX_BODY_SIZE) : {};
+        requireExecutorFeatures(path, body);
         const taskRequest = isTaskRequest(req.method, path);
         const taskId = taskRequest ? (req.method === "GET" ? url.searchParams.get("taskId") : body.taskId) || `job_${randomUUID()}` : null;
         const sessionId = req.method === "GET" ? url.searchParams.get("sessionId") : body.sessionId;
@@ -1340,6 +1341,14 @@ const cdpWss = new WebSocketServer({ noServer: true, maxPayload: 16 * 1024 * 102
 const clientWss = new WebSocketServer({ noServer: true, maxPayload: 4 * 1024 * 1024 });
 cdpWss.on("connection", (ws) => cdpBridge.connect(ws));
 
+// Refuse fields the connected executor would silently ignore.
+function requireExecutorFeatures(path, body) {
+  const wantsUrl = (path === "/api/actions" && body?.expectUrl !== undefined) ||
+    (path === "/api/batch" && Array.isArray(body?.requests) && body.requests.some((r) => r?.body?.expectUrl !== undefined));
+  if (wantsUrl && !executorInfo?.features?.includes("expect-url"))
+    throw new ApiError(409, "executor_upgrade_required", "The connected extension does not enforce expectUrl; reload the matching Browser Relay extension", { details: { feature: "expect-url" } });
+}
+
 function cancelExtensionTask(taskId, sessionId) {
   void sendToExtension("BrowserRelay.automation", {
     method: "POST",
@@ -1401,6 +1410,7 @@ clientWss.on("connection", (ws) => {
       if (ws.readyState !== WebSocket.OPEN) return;
       if (executorInfo?.protocolVersion !== PROTOCOL_VERSION)
         throw new ApiError(409, "protocol_mismatch", "The running Chrome extension does not advertise protocol 2.");
+      requireExecutorFeatures(path, body);
       const taskRequest = isTaskRequest(method, path);
       const taskId = taskRequest ? (method === "GET" ? url.searchParams.get("taskId") : body.taskId) || `job_${randomUUID()}` : null;
       const sessionId = method === "GET" ? url.searchParams.get("sessionId") : body.sessionId;

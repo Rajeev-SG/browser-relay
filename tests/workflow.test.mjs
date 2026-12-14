@@ -35,6 +35,7 @@ test("workflow engine replays with verification and signals fallback on assertio
   const calls = [];
   const engine = createWorkflowEngine({
     request: async (method, path, body) => {
+      if (path === "/api/capabilities") return { ok: true, features: ["expect-url"] };
       calls.push({ method, path, body });
       if (failNext) {
         return { ok: false, code: "assertion_failed", message: "Expected status mismatch", task: { completedActions: 3 } };
@@ -73,6 +74,7 @@ test("replayBatch fans out waves across isolated workers via /api/batch", async 
   const batches = [];
   const engine = createWorkflowEngine({
     request: async (_method, path, body) => {
+      if (path === "/api/capabilities") return { ok: true, features: ["expect-url"] };
       assert.equal(path, "/api/batch");
       batches.push(body);
       return {

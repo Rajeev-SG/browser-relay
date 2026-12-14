@@ -24,6 +24,12 @@ function deepReplace(value, replacer) {
  * Generalize a concrete action sequence into a parameterized template by replacing
  * literal parameter values with `{{paramName}}` placeholders (longest values first).
  */
+function assertBound(urlPattern) {
+  if (urlPattern === null || urlPattern === undefined) throw new Error("urlPattern is required: a workflow must be bound to the page it was recorded on");
+  const error = urlPatternError(urlPattern);
+  if (error) throw new Error(`urlPattern: ${error}`);
+}
+
 export function compileWorkflow({
   id,
   urlPattern = null,
@@ -35,11 +41,8 @@ export function compileWorkflow({
 }) {
   if (!id || typeof id !== "string") throw new Error("workflow id is required");
   if (!Array.isArray(actions) || !actions.length) throw new Error("actions must be a non-empty array");
-  // A workflow is bound to the page it was recorded on. `anyPage: true` is an
-  // explicit opt-out for workflows that must run anywhere.
-  if (urlPattern !== null && urlPatternError(urlPattern)) throw new Error(`urlPattern: ${urlPatternError(urlPattern)}`);
-  if (urlPattern === null && metadata.anyPage !== true)
-    throw new Error("urlPattern is required (or metadata.anyPage: true to run on any page)");
+  // A workflow is bound to the page it was recorded on.
+  assertBound(urlPattern);
 
   // Sort string param values by descending length to avoid partial substring collisions
   const stringBindings = Object.entries(sampleParams)
@@ -151,8 +154,31 @@ export function confirmOutcome(res, actionCount, verifyCount) {
 export function createWorkflowEngine({ request, sessionId = "workflow-engine" } = {}) {
   const templates = new Map();
   const stats = new Map();
+  // expectUrl is only a precondition if the executor enforces it; an older
+  // protocol-2 executor silently ignores the field. Ask before every replay
+  // (the executor can change on reconnect).
+  async function executorEnforcesUrl() {
+    try {
+      const caps = await request("GET", "/api/capabilities");
+      return Array.isArray(caps?.features) && caps.features.includes("expect-url");
+    } catch {
+      return false;
+    }
+  }
+  const unsupported = () => ({
+    ok: false,
+    verified: false,
+    fallbackRequired: false,
+    code: "executor_upgrade_required",
+    message: "The connected executor does not enforce workflow URL preconditions (feature expect-url); no actions were run",
+    completedActions: 0,
+    mutatedActions: 0,
+  });
 
   function register(template) {
+    if (!template || typeof template.id !== "string" || !template.id) throw new Error("workflow id is required");
+    if (!Array.isArray(template.actions) || !template.actions.length) throw new Error("actions must be a non-empty array");
+    assertBound(template.urlPattern);
     const prev = templates.get(template.id);
     const version = prev ? prev.version + 1 : template.version || 1;
     const saved = { ...template, version };
@@ -198,12 +224,16 @@ export function createWorkflowEngine({ request, sessionId = "workflow-engine" } 
     }
 
     const combinedActions = [...materialized.actions, ...materialized.verifyActions];
+    if (!(await executorEnforcesUrl())) {
+      st.fallbacks++;
+      return unsupported();
+    }
     const t0 = performance.now();
     try {
       const res = await request("POST", "/api/actions", {
         tabId,
         sessionId: sid,
-        ...(template.urlPattern ? { expectUrl: template.urlPattern } : {}),
+        expectUrl: template.urlPattern,
         actions: combinedActions,
         fastPath: fastPath !== undefined ? fastPath : template.fastPath,
         observe,
@@ -269,6 +299,9 @@ export function createWorkflowEngine({ request, sessionId = "workflow-engine" } 
     if (!Array.isArray(workers) || !workers.length) throw new Error("workers array is required");
 
     const st = stats.get(id);
+    if (!(await executorEnforcesUrl()))
+      return { ok: false, verified: false, workflowId: id, total: items.length, succeeded: 0, failed: items.length,
+        results: items.map((_, index) => ({ index, ...unsupported() })), code: "executor_upgrade_required" };
     const results = new Array(items.length);
     const waveSize = workers.length;
 
@@ -284,7 +317,7 @@ export function createWorkflowEngine({ request, sessionId = "workflow-engine" } 
           body: {
             tabId: w.tabId,
             sessionId: w.sessionId || `${sessionId}-w${idx}`,
-            ...(template.urlPattern ? { expectUrl: template.urlPattern } : {}),
+            expectUrl: template.urlPattern,
             actions: [...mat.actions, ...mat.verifyActions],
             fastPath: fastPath !== undefined ? fastPath : template.fastPath,
             observe,

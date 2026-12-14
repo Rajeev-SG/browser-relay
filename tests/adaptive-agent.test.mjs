@@ -8,6 +8,7 @@ test("adaptive router uses Tier 1 batched LLM on cold run, compiles workflow, hi
   let llmCalls = 0;
 
   const request = async (_method, path, body) => {
+    if (path === "/api/capabilities") return { ok: true, features: ["expect-url"] };
     if (path === "/api/observe") return { ok: true, snapshot: '[e1] textbox "Search"' };
     if (path === "/api/evaluate") return { ok: true, value: { url: "http://local/", controls: [{ sel: "#q" }, { sel: "#go" }] } };
     if (path === "/api/actions") {

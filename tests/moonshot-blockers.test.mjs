@@ -275,6 +275,7 @@ test('Blocker 6: no fallback after a partly applied replay; compile only complet
   let llmCalls = 0;
   const actionCalls = [];
   const request = async (_m, path, body) => {
+    if (path === "/api/capabilities") return { ok: true, features: ["expect-url"] };
     if (path === '/api/observe') return { ok: true, snapshot: '' };
     if (path === '/api/evaluate') return { ok: true, value: { url: 'https://app.test/form', controls: [] } };
     actionCalls.push(body.actions.map((a) => a.type).join(','));
@@ -490,7 +491,7 @@ test('Re-review 4: replay and batch replay fail when a required assertion slot i
   const tpl = { id: 'wf', urlPattern: 'https://app.test/*', actions: [{ type: 'assert', target: { selector: '#pre' } }, { type: 'click', target: { selector: '#go' } }], verifyActions: [{ type: 'assert', target: { selector: '#done' } }] };
   // Completed task: an earlier assert passed, but the required verify slot is a wait.
   const task = { status: 'completed', completedActions: 3, results: [{ type: 'assert', asserted: true }, { type: 'click' }, { type: 'wait', matched: true }] };
-  const engine = createWorkflowEngine({ request: async (_m, path, body) => (path === '/api/batch'
+  const engine = createWorkflowEngine({ request: async (_m, path, body) => (path === '/api/capabilities' ? { ok: true, features: ['expect-url'] } : path === '/api/batch'
     ? { ok: true, results: body.requests.map(() => ({ ok: true, result: { ok: true, task } })) }
     : { ok: true, task }), experimental: true });
   engine.compileAndRegister(tpl);
@@ -502,4 +503,39 @@ test('Re-review 4: replay and batch replay fail when a required assertion slot i
   assert.equal(batch.ok, false);
   assert.equal(batch.results[0].ok, false);
   assert.equal(batch.results[0].fallbackRequired, true);
+});
+
+test('Re-review 5: register() rejects unbound templates; replay refuses executors without expect-url', async (t) => {
+  const { createWorkflowEngine } = await import('../server/workflow.js');
+  let features = [];
+  const sent = [];
+  const engine = createWorkflowEngine({ experimental: true, request: async (_m, path, body) => {
+    if (path === '/api/capabilities') return { ok: true, protocolVersion: 2, features };
+    sent.push(body);
+    return { ok: true, task: { status: 'completed', results: [{ type: 'click' }, { type: 'assert', asserted: true }] } };
+  } });
+  const actions = [{ type: 'click', target: { selector: '#go' } }];
+  const verifyActions = [{ type: 'assert', target: { selector: '#ok' } }];
+  assert.throws(() => engine.register({ id: 'raw', actions, verifyActions }), /urlPattern/);
+  assert.throws(() => engine.register({ id: 'raw', urlPattern: 'https://a.test*', actions, verifyActions }), /urlPattern/);
+  engine.register({ id: 'ok', urlPattern: 'https://a.test/*', actions, verifyActions });
+  const old = await engine.replay('ok', { tabId: 't_AAAAAAAAAA' });
+  assert.equal(old.ok, false);
+  assert.equal(old.code, 'executor_upgrade_required');
+  const oldBatch = await engine.replayBatch('ok', [{}], { workers: [{ tabId: 't_AAAAAAAAAA' }] });
+  assert.equal(oldBatch.results[0].code, 'executor_upgrade_required');
+  assert.equal(sent.length, 0, 'nothing sent to an executor that ignores expectUrl');
+  features = ['expect-url'];
+  assert.equal((await engine.replay('ok', { tabId: 't_AAAAAAAAAA' })).ok, true);
+  assert.equal(sent[0].expectUrl, 'https://a.test/*');
+
+  // The daemon also refuses expectUrl for an executor that does not advertise it.
+  const { startRelay, connectExecutor } = await import('./helpers/relay-harness.mjs');
+  const relay = await startRelay(t);
+  const ext = await connectExecutor(t, relay.port);
+  const res = await fetch(`http://127.0.0.1:${relay.port}/api/actions`, { method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ tabId: 't_AAAAAAAAAA', expectUrl: 'https://a.test/*', actions }) });
+  assert.equal(res.status, 409);
+  assert.equal((await res.json()).code, 'executor_upgrade_required');
+  assert.equal(ext.calls.length, 0);
 });
