@@ -2190,7 +2190,10 @@ export function createAutomation({
         if (a.button && a.button !== "left") return false;
         return true;
       };
-      const tryCompoundBatch = async (tabId, slice, forceDom) => {
+      const tryCompoundBatch = async (tabId, slice, forceDom, job, signal) => {
+        // The page program runs on its own once started. Each action boundary
+        // checks a per-run stop flag so cancellation or timeout can stop it.
+        const stopKey = `__browserRelayCompound_${crypto.randomUUID().replace(/-/g, "")}`;
         const specs = slice.map((a) => ({
           type: a.type,
           selector: a.target ? mainFrameCssSelector(a.target) : null,
@@ -2211,6 +2214,11 @@ export function createAutomation({
         const expr = `(async () => {
           const forceDom = ${!!forceDom};
           if (!forceDom && document.visibilityState !== 'hidden') return { __fallback: true };
+          const stopKey = ${JSON.stringify(stopKey)};
+          const control = { stopped: false };
+          Object.defineProperty(globalThis, stopKey, { value: control, configurable: true });
+          const cancelledError = { code: 'task_cancelled', message: 'Task cancelled; later actions were not run', status: 409 };
+          const live = () => { if (control.stopped) throw cancelledError; };
           const specs = ${JSON.stringify(specs)};
           const results = [];
           const findAll = (sel) => {
@@ -2292,6 +2300,7 @@ export function createAutomation({
               if (res.err) reject(res.err); else resolve();
             };
             const probe = () => {
+              if (control.stopped) return finish({ err: cancelledError });
               const r = check();
               if (r) finish(r);
               else if (Date.now() >= deadline) finish({ err: { code: 'wait_timeout', message: 'Target did not reach the requested state', status: 408 } });
@@ -2306,6 +2315,7 @@ export function createAutomation({
 
           try {
             for (const a of specs) {
+              live();
               const t0 = performance.now();
               if (a.type === 'fill') {
                 const el = prepareEl(findOne(a.selector));
@@ -2353,6 +2363,7 @@ export function createAutomation({
                 results.push({ type: 'click', elapsedMs: Math.round(performance.now() - t0), clicked: true, strategy: 'dom-fused' });
               } else if (a.type === 'wait') {
                 await waitForSel(a.selector, a.state, a.timeoutMs);
+                live();
                 results.push({ type: 'wait', elapsedMs: Math.round(performance.now() - t0), matched: true, strategy: 'dom-fused' });
               } else if (a.type === 'assert') {
                 if (typeof a.expression === 'string') {
@@ -2382,13 +2393,42 @@ export function createAutomation({
             return { ok: true, results };
           } catch (err) {
             return { ok: false, results, error: { code: err?.code || 'action_failed', message: err?.message || String(err), status: err?.status || 409 } };
+          } finally {
+            delete globalThis[stopKey];
           }
         })()`;
-        const r = await cdp(tabId, "Runtime.evaluate", {
+        checkCancelled(signal);
+        const program = send(tabId, "Runtime.evaluate", {
           expression: expr,
           returnByValue: true,
           awaitPromise: true,
         });
+        let onAbort;
+        const aborted = new Promise((_, reject) => {
+          onAbort = () => reject(new TaskError("task_cancelled", "Task cancelled; completed actions were not undone", 409));
+          signal.addEventListener("abort", onAbort, { once: true });
+        });
+        let r;
+        try {
+          r = await Promise.race([program, aborted]);
+        } catch (error) {
+          if (signal.aborted) {
+            // Raise the stop flag, then keep the tab queued until the page has
+            // seen it (JS is single-threaded, so the program cannot start
+            // another action afterwards) and the program has wound down.
+            const stop = send(tabId, "Runtime.evaluate", {
+              expression: `(() => { const c = globalThis[${JSON.stringify(stopKey)}]; if (c) c.stopped = true; return !!c; })()`,
+              returnByValue: true,
+            }).catch(() => {});
+            job.hold(stop.then(() => Promise.race([
+              program.catch(() => {}),
+              new Promise((resolve) => setTimeout(resolve, 2000)),
+            ])));
+          }
+          throw error;
+        } finally {
+          signal.removeEventListener("abort", onAbort);
+        }
         if (r.exceptionDetails)
           fail("element_action_failed", r.exceptionDetails.text || "Compound batch failed", 422);
         return r.result?.value;
@@ -2405,7 +2445,7 @@ export function createAutomation({
               body.actions.every(isCompoundEligible);
             let compoundHandled = false;
             if (canCompoundAll) {
-              const compound = await tryCompoundBatch(tabId, body.actions, forceDom);
+              const compound = await tryCompoundBatch(tabId, body.actions, forceDom, job, signal);
               if (compound && !compound.__fallback) {
                 for (const item of compound.results || []) job.results.push(item);
                 if (!compound.ok) {

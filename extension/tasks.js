@@ -89,7 +89,11 @@ export function createTaskQueue({ limit = 100 } = {}) {
       createdAt: Date.now(),
       results: [],
       controller: new AbortController(),
+      // Work that can still touch the page after `run` settles (a page-side
+      // program told to stop). The tab stays queued until every hold settles.
+      holds: [],
     };
+    job.hold = (promise) => { job.holds.push(Promise.resolve(promise).catch(() => {})); };
     jobs.set(id, job);
     const previous = tails.get(tabId) || Promise.resolve();
     const done = previous
@@ -123,9 +127,10 @@ export function createTaskQueue({ limit = 100 } = {}) {
         }
         return publicJob(job);
       });
-    tails.set(tabId, done);
-    done.finally(() => {
-      if (tails.get(tabId) === done) tails.delete(tabId);
+    const tail = done.then(() => Promise.all(job.holds));
+    tails.set(tabId, tail);
+    tail.finally(() => {
+      if (tails.get(tabId) === tail) tails.delete(tabId);
     });
     return { id, done };
   }

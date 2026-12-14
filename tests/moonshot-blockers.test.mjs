@@ -42,3 +42,41 @@ test('Blocker 1: browser-originated or non-JSON requests are rejected before dis
   assert.equal(fromExt.status, 200);
   assert.equal(ext.calls.length, 2);
 });
+
+test('Blocker 2: a cancelled compound page program is told to stop and holds the tab until it settles', async () => {
+  const { createAutomation } = await import('../extension/automation.js');
+  const sent = [];
+  let finishProgram;
+  const executor = createAutomation({
+    resolveTab: async () => 1,
+    send: async (_tab, method, params) => {
+      sent.push({ method, expression: params?.expression || '' });
+      if (method === 'Runtime.evaluate' && params.awaitPromise && params.expression.includes('const specs'))
+        return new Promise((resolve) => { finishProgram = resolve; });
+      if (method === 'Runtime.evaluate' && params.expression.includes('.stopped = true')) return { result: { value: true } };
+      if (method === 'Runtime.evaluate') return { result: { value: 0 } };
+      return {};
+    },
+  });
+  const taskId = `job_${crypto.randomUUID()}`;
+  const pending = executor.request('POST', '/api/actions', {
+    tabId: 't_AAAAAAAAAA', sessionId: 's1', taskId, fastPath: true, observe: 'none',
+    actions: [{ type: 'wait', target: { selector: '#late' }, timeoutMs: 2000 }, { type: 'click', target: { selector: '#late' } }],
+  });
+  await new Promise((r) => setTimeout(r, 20));
+  executor.request('POST', `/api/tasks/${taskId}/cancel`, { sessionId: 's1' });
+  const cancelled = await pending;
+  assert.equal(cancelled.ok, false);
+  assert.equal(cancelled.task.status, 'cancelled');
+  assert.ok(sent.some((c) => c.expression.includes('.stopped = true')), 'stop flag raised in page');
+
+  // The next job on the tab must wait until the old program has settled.
+  let nextStarted = false;
+  const next = executor.request('POST', '/api/evaluate', { tabId: 't_AAAAAAAAAA', sessionId: 's1', expression: '1' })
+    .then((r) => { nextStarted = true; return r; });
+  await new Promise((r) => setTimeout(r, 50));
+  assert.equal(nextStarted, false, 'tab stays held while the old program can still run');
+  finishProgram({ result: { value: { ok: false, results: [], error: { code: 'task_cancelled' } } } });
+  await next;
+  assert.equal(nextStarted, true);
+});
