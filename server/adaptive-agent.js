@@ -4,7 +4,7 @@
 //           which automatically compiles successful traces into Tier 0 workflows.
 // - Self-healing: Any Tier 0 selector/assertion failure escalates cleanly to Tier 1 and recompiles.
 
-import { confirmOutcome } from "./workflow.js";
+import { confirmOutcome, countMutations } from "./workflow.js";
 
 const COMPACT_CONTROLS_JS = `(() => {
   const controls = [];
@@ -98,6 +98,10 @@ export async function runAdaptiveTask({
 }) {
   const tStart = performance.now();
   let fallbackReason = null;
+  let pageTouched = false;
+  // The trace is complete only if every executed batch ran in full; a
+  // partly applied batch leaves effects that are not in executedActions.
+  let traceComplete = true;
 
   // --- Tier 0: Deterministic Verified Workflow Cache Hit ---
   if (workflowEngine && workflowId && workflowEngine.get(workflowId)) {
@@ -124,6 +128,30 @@ export async function runAdaptiveTask({
       };
     }
     fallbackReason = replay.ok ? "workflow_unverified: replay completed without confirmed assertions" : `${replay.code}: ${replay.message}`;
+    // Continuing after a partly applied replay can repeat a write (and a
+    // healed template would then rely on effects a fresh page lacks). Only
+    // fall back when nothing was changed, or the workflow is declared
+    // idempotent; otherwise stop and hand the decision to the caller.
+    const template = workflowEngine.get(workflowId);
+    const mutated = replay.ok ? countMutations(template.actions, template.actions.length) : replay.mutatedActions;
+    pageTouched = mutated !== 0;
+    if (pageTouched && template.metadata?.idempotent !== true) {
+      return {
+        ok: false,
+        verified: false,
+        tier: "workflow_replay",
+        code: "partial_replay",
+        message: `Replay stopped after ${replay.completedActions ?? "an unknown number of"} actions (${mutated ?? "unknown"} changes); not retrying a non-idempotent workflow`,
+        fallbackReason,
+        completedActions: replay.completedActions ?? null,
+        totalWallMs: performance.now() - tStart,
+        llmTimeMs: 0,
+        browserTimeMs: replay.elapsedMs || 0,
+        modelCalls: 0,
+        tokens: { input: 0, output: 0, cached: 0 },
+        costUsd: 0,
+      };
+    }
   }
 
   // --- Tier 1: Compact-Observation Batched Multi-Action LLM Planner ---
@@ -223,6 +251,8 @@ export async function runAdaptiveTask({
       const outcome = confirmOutcome(actRes, parsed.done ? plannedVerify.length : 0);
       if (!outcome.completed || (parsed.done && !outcome.verified)) {
         lastError = `${actRes?.code || "unconfirmed"}: ${actRes?.message || "batch did not report a completed, verified task"}`;
+        const done = actRes?.task?.completedActions ?? null;
+        if (countMutations(batchToRun, done) !== 0) traceComplete = false;
         const domNow = await request("POST", "/api/evaluate", { tabId, sessionId, expression: COMPACT_CONTROLS_JS }).catch(() => ({ value: null }));
         messages.push({
           role: "user",
@@ -248,6 +278,7 @@ export async function runAdaptiveTask({
     } catch (err) {
       browserTimeMs += performance.now() - tb0;
       lastError = `${err.code || "error"}: ${err.message}`;
+      if (countMutations(batchToRun, err.payload?.task?.completedActions ?? null) !== 0) traceComplete = false;
       const domNow = await request("POST", "/api/evaluate", { tabId, sessionId, expression: COMPACT_CONTROLS_JS }).catch(() => ({ value: null }));
       messages.push({
         role: "user",
@@ -258,7 +289,8 @@ export async function runAdaptiveTask({
 
   // Compile successful trace into Tier 0 workflow for future zero-LLM replays!
   let compiledWorkflow = null;
-  if (finished && compileOnSuccess && workflowEngine && workflowId && executedActions.length) {
+  // Compile only a complete, verified trace recorded from an untouched page.
+  if (finished && traceComplete && !pageTouched && compileOnSuccess && workflowEngine && workflowId && executedActions.length) {
     // Only compile if all executed actions use durable selectors (not ephemeral AX refs)
     const allDurable = executedActions.every((a) => !a.target?.ref);
     if (allDurable && startPattern) {
@@ -280,6 +312,7 @@ export async function runAdaptiveTask({
     tier: fallbackReason ? "llm_self_healed" : "llm_batched",
     fallbackReason,
     compiledWorkflowVersion: compiledWorkflow?.version || null,
+    traceComplete,
     totalWallMs: performance.now() - tStart,
     llmTimeMs,
     browserTimeMs,

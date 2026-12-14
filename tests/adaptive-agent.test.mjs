@@ -12,7 +12,8 @@ test("adaptive router uses Tier 1 batched LLM on cold run, compiles workflow, hi
     if (path === "/api/evaluate") return { ok: true, value: { url: "http://local/", controls: [{ sel: "#q" }, { sel: "#go" }] } };
     if (path === "/api/actions") {
       if (brokenSelector && body.actions.some((a) => a.target?.selector === "#old-go")) {
-        return { ok: false, code: "invalid_target", message: "Expected one element; found 0", task: { completedActions: 1 } };
+        // Drift is caught before any change (e.g. the expected page/selector is gone).
+        return { ok: false, code: "invalid_target", message: "Expected one element; found 0", task: { completedActions: 0 } };
       }
       return { ok: true, task: { status: "completed", completedActions: body.actions.length, results: body.actions.map((a) => (a.type === "assert" ? { type: "assert", asserted: true } : { type: a.type })) } };
     }

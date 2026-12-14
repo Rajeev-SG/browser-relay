@@ -107,6 +107,13 @@ export function instantiateWorkflow(template, params = {}) {
   };
 }
 
+const READ_ONLY_ACTIONS = new Set(["wait", "assert"]);
+/** Mutating steps among the first `completed` actions; null when unknown. */
+export function countMutations(actions, completed) {
+  if (completed === null || completed === undefined || !Number.isFinite(completed)) return null;
+  return actions.slice(0, completed).filter((a) => !READ_ONLY_ACTIONS.has(a.type)).length;
+}
+
 /**
  * A replay counts as verified only when the browser reports a completed task
  * and every verify assertion came back `asserted: true`. Anything else
@@ -189,13 +196,16 @@ export function createWorkflowEngine({ request, sessionId = "workflow-engine" } 
       const outcome = confirmOutcome(res, materialized.verifyActions.length);
       if (!outcome.completed) {
         st.fallbacks++;
+        const completedActions = res?.task?.completedActions ?? (res?.code === "precondition_failed" ? 0 : null);
         return {
           ok: false,
           fallbackRequired: true,
           code: res?.code || "workflow_unconfirmed",
           message: res?.message || "Replay did not report a completed task",
           elapsedMs,
-          completedActions: res?.task?.completedActions || 0,
+          completedActions,
+          // null = unknown; the caller must assume the page may have changed.
+          mutatedActions: countMutations(combinedActions, completedActions),
         };
       }
       st.successes++;
@@ -211,12 +221,15 @@ export function createWorkflowEngine({ request, sessionId = "workflow-engine" } 
       const elapsedMs = performance.now() - t0;
       st.totalMs += elapsedMs;
       st.fallbacks++;
+      const known = err.payload?.task?.completedActions ?? (err.code === "precondition_failed" ? 0 : null);
       return {
         ok: false,
         fallbackRequired: true,
         code: err.code || "workflow_failed",
         message: err.message || String(err),
         elapsedMs,
+        completedActions: known,
+        mutatedActions: countMutations(combinedActions, known),
         payload: err.payload,
       };
     }

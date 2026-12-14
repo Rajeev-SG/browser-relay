@@ -266,3 +266,43 @@ test('Blocker 5: workflow urlPattern is checked in the browser before any step, 
   const rightSite = await engine.replay('pay', { tabId: 't_AAAAAAAAAA', sessionId: 's1', fastPath: true });
   assert.equal(rightSite.ok, true);
 });
+
+test('Blocker 6: no fallback after a partly applied replay; compile only complete traces from an untouched page', async () => {
+  const { createWorkflowEngine } = await import('../server/workflow.js');
+  const { runAdaptiveTask } = await import('../server/adaptive-agent.js');
+  const asserted = (actions) => actions.map((a) => (a.type === 'assert' ? { type: 'assert', asserted: true } : { type: a.type }));
+  let mode = 'partial';
+  let llmCalls = 0;
+  const actionCalls = [];
+  const request = async (_m, path, body) => {
+    if (path === '/api/observe') return { ok: true, snapshot: '' };
+    if (path === '/api/evaluate') return { ok: true, value: { url: 'https://app.test/form', controls: [] } };
+    actionCalls.push(body.actions.map((a) => a.type).join(','));
+    if (mode === 'partial') // fill (a write) applied, then the assertion failed
+      return { ok: false, code: 'assertion_failed', message: 'no receipt', task: { status: 'failed', completedActions: 1 } };
+    if (mode === 'plannerPartial' && actionCalls.length === 1)
+      return { ok: false, code: 'element_obscured', message: 'covered', task: { status: 'failed', completedActions: 1 } };
+    return { ok: true, task: { status: 'completed', completedActions: body.actions.length, results: asserted(body.actions) } };
+  };
+  const callLlm = async () => {
+    llmCalls++;
+    return { content: JSON.stringify({ actions: [{ type: 'click', selector: '#add' }, { type: 'click', selector: '#save' }], verifyActions: [{ type: 'assert', selector: '#ok' }], done: true }), latencyMs: 1, tokens: { input: 1, output: 1 }, costUsd: 0 };
+  };
+
+  const engine = createWorkflowEngine({ request });
+  engine.compileAndRegister({ id: 'pay', urlPattern: 'https://app.test/form*', actions: [{ type: 'fill', target: { selector: '#amt' }, text: '5' }], verifyActions: [{ type: 'assert', target: { selector: '#receipt' } }] });
+  const stopped = await runAdaptiveTask({ request, workflowEngine: engine, callLlm, tabId: 't_AAAAAAAAAA', workflowId: 'pay', instruction: 'pay' });
+  assert.equal(stopped.ok, false);
+  assert.equal(stopped.code, 'partial_replay');
+  assert.equal(llmCalls, 0, 'no planner run on a page the replay already changed');
+
+  // Planner: the first batch applied a click then failed; the retry succeeded.
+  mode = 'plannerPartial';
+  actionCalls.length = 0;
+  const engine2 = createWorkflowEngine({ request });
+  const healed = await runAdaptiveTask({ request, workflowEngine: engine2, callLlm, tabId: 't_AAAAAAAAAA', workflowId: 'cart', instruction: 'add' });
+  assert.equal(healed.ok, true);
+  assert.equal(healed.traceComplete, false);
+  assert.equal(healed.compiledWorkflowVersion, null, 'incomplete trace is not compiled');
+  assert.equal(engine2.get('cart'), null);
+});
