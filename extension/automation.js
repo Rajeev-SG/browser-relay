@@ -240,7 +240,7 @@ export function createAutomation({
         sessions: new Map(),
         documents: new Map(),
         observeCache: new Map(),
-        lastMutationAt: 0,
+        generation: 0,
         autoAttached: false,
       });
     return states.get(tabId);
@@ -707,6 +707,7 @@ export function createAutomation({
     const isCompact = rawMode === "compact" || options.compact === true || options.compact === "true";
     const effectiveMode = rawMode === "compact" ? "snapshot" : rawMode;
     const st = state(tabId);
+    const generation = st.generation;
     const maxLength = integer(options.maxLength, 20000, 100, 100000);
     const cacheMs = options.cacheMs !== undefined ? integer(Number(options.cacheMs), 0, 0, 60000) : 0;
     const cacheKey = JSON.stringify([
@@ -716,13 +717,18 @@ export function createAutomation({
       options.diff === true,
       maxLength,
       options.target || null,
+      options.includeNodes === true || options.includeNodes === "true",
     ]);
-    if (cacheMs > 0 && !options.cursor && effectiveMode !== "screenshot" && effectiveMode !== "both") {
+    // The cache is opt-in (cacheMs) and keyed on the requested representation.
+    // A hit also needs no action/evaluation since capture and a still-valid
+    // continuation for any cursor it hands out.
+    if (cacheMs > 0 && !options.cursor && !options.includeNodes && effectiveMode !== "screenshot" && effectiveMode !== "both") {
       const cached = st.observeCache.get(cacheKey);
       if (
         cached &&
-        cached.capturedAt > st.lastMutationAt &&
-        Date.now() - cached.capturedAt <= cacheMs
+        cached.generation === st.generation &&
+        Date.now() - cached.capturedAt <= cacheMs &&
+        (!cached.result.nextCursor || st.documents.has(cached.result.observationId))
       ) {
         if (options.ifNoneMatch && options.ifNoneMatch === cached.etag) {
           return {
@@ -853,7 +859,7 @@ export function createAutomation({
         message:
           "Read a smaller subtree using target; the page exceeds the continuation cache limit.",
       });
-    const etag = fnv1aHex(`${data.url}\n${text}`);
+    const etag = fnv1aHex(JSON.stringify([data.url, data.title, data.viewport, data.readyState, isCompact, text]));
     const notModified = !!options.ifNoneMatch && options.ifNoneMatch === etag;
     const result = {
       ...meta,
@@ -871,6 +877,7 @@ export function createAutomation({
         st.observeCache.delete(st.observeCache.keys().next().value);
       }
       st.observeCache.set(cacheKey, {
+        generation,
         capturedAt,
         etag,
         result: { ...meta, ...page, etag, observationId, nextCursor: page.truncated && st.documents.has(observationId) ? `${observationId}:${page.end}` : null },
@@ -2088,6 +2095,9 @@ export function createAutomation({
           try {
             return { ok: true, value: await evaluate(tabId, body.expression) };
           } finally {
+            // Page script may have changed anything; cached observations are stale.
+            state(tabId).generation++;
+            state(tabId).observeCache.clear();
             signals.delete(tabId);
           }
         },
@@ -2572,9 +2582,8 @@ export function createAutomation({
                 job.currentAction = undefined;
               }
             }
-            const stTab = state(tabId);
-            stTab.lastMutationAt = Date.now();
-            stTab.observeCache.clear();
+            state(tabId).generation++;
+            state(tabId).observeCache.clear();
             checkCancelled(signal);
             return body.observe === "none"
               ? undefined
@@ -2586,6 +2595,9 @@ export function createAutomation({
                   maxLength: body.maxLength,
                 });
           } finally {
+            // Successful, failed or cancelled: the page may have changed.
+            state(tabId).generation++;
+            state(tabId).observeCache.clear();
             await releaseInputs(tabId);
             signals.delete(tabId);
           }

@@ -306,3 +306,33 @@ test('Blocker 6: no fallback after a partly applied replay; compile only complet
   assert.equal(healed.compiledWorkflowVersion, null, 'incomplete trace is not compiled');
   assert.equal(engine2.get('cart'), null);
 });
+
+test('Should-fix: observe cache honours includeNodes and is invalidated by evaluation and failed actions', async () => {
+  const { createAutomation } = await import('../extension/automation.js');
+  let axCalls = 0;
+  const executor = createAutomation({
+    resolveTab: async () => 1,
+    send: async (_tab, method, params) => {
+      if (method === 'Page.getFrameTree') return { frameTree: { frame: { id: 'f1', url: 'https://example.test/' } } };
+      if (method === 'Accessibility.getFullAXTree') { axCalls++; return { nodes: [{ nodeId: '1', role: { value: 'button' }, name: { value: 'Go' }, backendDOMNodeId: 10 }] }; }
+      if (method === 'Runtime.evaluate' && params.expression === 'boom') return { exceptionDetails: { text: 'boom' } };
+      if (method === 'Runtime.evaluate')
+        return { result: { value: { url: 'https://example.test/', title: 'T', viewport: { width: 800, height: 600, scrollX: 0, scrollY: 0, dpr: 1 }, readyState: 'complete', background: false } } };
+      return {};
+    },
+  });
+  const obs = (extra = {}) => executor.request('POST', '/api/observe', { tabId: 't_AAAAAAAAAA', sessionId: 's1', cacheMs: 5000, ...extra });
+  await obs();
+  const withNodes = await obs({ includeNodes: true });
+  assert.ok(Array.isArray(withNodes.nodes), 'includeNodes is never served from a node-less cache entry');
+  assert.notEqual(withNodes.cached, true);
+  await obs();
+  const before = axCalls;
+  assert.equal((await obs()).cached, true);
+  await executor.request('POST', '/api/evaluate', { tabId: 't_AAAAAAAAAA', sessionId: 's1', expression: '1' });
+  assert.notEqual((await obs()).cached, true, 'evaluation invalidates the cache');
+  assert.equal((await obs()).cached, true);
+  await executor.request('POST', '/api/actions', { tabId: 't_AAAAAAAAAA', sessionId: 's1', observe: 'none', actions: [{ type: 'assert', expression: 'boom' }] });
+  assert.notEqual((await obs()).cached, true, 'a failed action invalidates the cache');
+  assert.ok(axCalls > before);
+});
