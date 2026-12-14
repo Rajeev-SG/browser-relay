@@ -42,7 +42,10 @@ export function createTaskQueue({ limit = 100 } = {}) {
     startedAt: job.startedAt,
     finishedAt: job.finishedAt,
     results: job.results,
-    completedActions: job.results.length,
+    // null when the executor cannot say how many actions ran (a fused page
+    // program that was aborted or timed out); callers must assume a write.
+    completedActions: job.progressUncertain ? null : job.results.length,
+    ...(job.progressUncertain ? { progressUncertain: true } : {}),
     observation: job.observation,
     error: job.error,
     interruptedAction:
@@ -183,7 +186,7 @@ export function createTaskQueue({ limit = 100 } = {}) {
         tabId: j.tabId,
         sessionId: j.sessionId,
         status: j.status,
-        completedActions: j.results.length,
+        completedActions: j.progressUncertain ? null : j.results.length,
       }));
   const cancelAll = () => {
     const pending = active();

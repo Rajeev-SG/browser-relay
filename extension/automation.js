@@ -1436,7 +1436,7 @@ export function createAutomation({
         // awaited); truthy objects, strings or numbers do not confirm anything.
         const val = await evaluate(tabId, action.expression);
         if (val !== true)
-          fail("assertion_failed", action.message || `Assertion expression must return true; got ${typeof val === "object" ? JSON.stringify(val) : String(val)}`, 409);
+          fail("assertion_failed", action.message || `Assertion expression must return true; got a value of type ${val === null ? "null" : typeof val}`, 409);
         return { asserted: true, value: true };
       }
       const css = mainFrameCssSelector(action.target);
@@ -2491,7 +2491,7 @@ export function createAutomation({
                   let ok = (0, eval)(a.expression);
                   if (ok && typeof ok.then === 'function') ok = await ok;
                   live();
-                  if (ok !== true) throw { code: 'assertion_failed', message: a.message || ('Assertion expression must return true; got ' + (typeof ok === 'object' ? JSON.stringify(ok) : String(ok))) };
+                  if (ok !== true) throw { code: 'assertion_failed', message: a.message || ('Assertion expression must return true; got a value of type ' + (ok === null ? 'null' : typeof ok)) };
                   results.push({ type: 'assert', elapsedMs: Math.round(performance.now() - t0), asserted: true, value: true });
                 } else {
                   const found = findAll(a.selector);
@@ -2550,12 +2550,17 @@ export function createAutomation({
               ? Promise.race([program.catch(() => {}), new Promise((resolve) => setTimeout(resolve, 2000))])
               : program.catch(() => {})));
           }
+          // The page program may have run any number of actions before the
+          // abort or timeout; the count of completed actions is unknown.
+          job.progressUncertain = true;
           throw error;
         } finally {
           signal.removeEventListener("abort", onAbort);
         }
-        if (r.exceptionDetails)
+        if (r.exceptionDetails) {
+          job.progressUncertain = true;
           fail("element_action_failed", r.exceptionDetails.text || "Compound batch failed", 422);
+        }
         return r.result?.value;
       };
       const { id, done } = startJob(

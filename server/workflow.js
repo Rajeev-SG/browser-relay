@@ -127,7 +127,11 @@ const isReadOnly = (a) => (a?.type === "wait" || a?.type === "assert") && a.expr
  */
 export function countMutations(actions, completed, failureCode) {
   if (completed === null || completed === undefined || !Number.isFinite(completed)) return null;
-  const ran = completed < actions.length && !NO_EFFECT_CODES.has(failureCode) ? completed + 1 : completed;
+  // A failure code only proves "no effect" for declarative actions; an
+  // expression has already run page JavaScript by the time it fails.
+  const interrupted = actions[completed];
+  const noEffect = NO_EFFECT_CODES.has(failureCode) && interrupted?.expression === undefined;
+  const ran = completed < actions.length && !noEffect ? completed + 1 : completed;
   return actions.slice(0, ran).filter((a) => !isReadOnly(a)).length;
 }
 

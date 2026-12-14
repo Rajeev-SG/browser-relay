@@ -348,7 +348,7 @@ test('Blocker 6: the interrupted action and expression asserts count as possible
   assert.equal(countMutations([click, cssAssert], 0, 'cdp_timeout'), 1);
   // Target never resolved: nothing dispatched.
   assert.equal(countMutations([click, cssAssert], 0, 'invalid_target'), 0);
-  assert.equal(countMutations([fill, jsAssert], 1, 'assertion_failed'), 1);
+  assert.equal(countMutations([fill, jsAssert], 1, 'assertion_failed'), 2, 'a failed expression assert already ran page JavaScript');
   assert.equal(countMutations([cssAssert, jsAssert], 2), 1, 'expression asserts run page JavaScript');
   assert.equal(countMutations([{ type: 'mystery' }], 1), 1, 'unknown types are not read-only');
   assert.equal(countMutations([click], null), null);
@@ -538,4 +538,67 @@ test('Re-review 5: register() rejects unbound templates; replay refuses executor
   assert.equal(res.status, 409);
   assert.equal((await res.json()).code, 'executor_upgrade_required');
   assert.equal(ext.calls.length, 0);
+});
+
+test('Re-review 6: uncertain progress counts as a possible write and halts fallback', async () => {
+  const { countMutations } = await import('../server/workflow.js');
+  const fill = { type: 'fill', target: { selector: '#a' }, text: 'x' };
+  const jsAssert = { type: 'assert', expression: 'window.pay()' };
+  const jsWait = { type: 'wait', expression: 'window.ready' };
+  assert.equal(countMutations([jsAssert], 0, 'assertion_failed'), 1);
+  assert.equal(countMutations([jsWait], 0, 'wait_timeout'), 1);
+  assert.equal(countMutations([fill, jsAssert], 1, 'assertion_failed'), 2);
+
+  // A fused page program that times out cannot say how far it got.
+  const { createAutomation } = await import('../extension/automation.js');
+  let finishProgram;
+  const executor = createAutomation({
+    resolveTab: async () => 1,
+    send: async (_tab, method, params) => {
+      if (method === 'Runtime.evaluate' && params.awaitPromise && params.expression.includes('const specs'))
+        return new Promise((resolve) => { finishProgram = resolve; });
+      if (method === 'Runtime.evaluate' && params.expression.includes('f() === true')) { setTimeout(() => finishProgram?.({ result: { value: { ok: false, results: [] } } }), 5); return { result: { value: true } }; }
+      if (method === 'Runtime.evaluate') return { result: { value: 0 } };
+      return {};
+    },
+  });
+  const res = await executor.request('POST', '/api/actions', {
+    tabId: 't_AAAAAAAAAA', observe: 'none', fastPath: true, timeoutMs: 100,
+    actions: [{ type: 'click', target: { selector: '#pay' } }, { type: 'click', target: { selector: '#confirm' } }],
+  });
+  assert.equal(res.ok, false);
+  assert.equal(res.task.completedActions, null, 'completed count is unknown, not 0');
+  assert.equal(res.task.progressUncertain, true);
+
+  // The planner then refuses to fall back from such a replay.
+  const { createWorkflowEngine } = await import('../server/workflow.js');
+  const { runAdaptiveTask } = await import('../server/adaptive-agent.js');
+  let llmCalls = 0;
+  const request = async (_m, path) => {
+    if (path === '/api/capabilities') return { ok: true, features: ['expect-url'] };
+    if (path === '/api/actions') return { ok: false, code: res.code, message: res.message, task: res.task };
+    return { ok: true, value: [] };
+  };
+  const engine = createWorkflowEngine({ experimental: true, request });
+  engine.register({ id: 'pay', urlPattern: 'https://shop.test/*', actions: [{ type: 'click', target: { selector: '#pay' } }, { type: 'click', target: { selector: '#confirm' } }], verifyActions: [{ type: 'assert', target: { selector: '#ok' } }] });
+  const replay = await engine.replay('pay', { tabId: 't_AAAAAAAAAA' });
+  assert.equal(replay.mutatedActions, null);
+  const out = await runAdaptiveTask({ experimental: true, request, workflowEngine: engine, workflowId: 'pay', tabId: 't_AAAAAAAAAA', instruction: 'pay',
+    callLlm: async () => { llmCalls++; return { content: '{"done":true,"actions":[]}' }; } });
+  assert.equal(out.code, 'partial_replay');
+  assert.equal(llmCalls, 0);
+});
+
+test('Re-review: assertion errors do not echo the value an expression returned', async () => {
+  const { createAutomation } = await import('../extension/automation.js');
+  const executor = createAutomation({
+    resolveTab: async () => 1,
+    send: async (_tab, method) => (method === 'Runtime.evaluate' ? { result: { type: 'object', value: { token: 's3cr3t' } } } : {}),
+  });
+  const res = await executor.request('POST', '/api/actions', { tabId: 't_AAAAAAAAAA', observe: 'none', actions: [{ type: 'assert', expression: 'window.secret' }] });
+  assert.equal(res.code, 'assertion_failed');
+  assert.doesNotMatch(res.message, /s3cr3t/);
+  const { readFileSync } = await import('node:fs');
+  const src = readFileSync(new URL('../extension/automation.js', import.meta.url), 'utf8');
+  assert.doesNotMatch(src, /must return true; got ' \+ \(typeof ok === 'object' \? JSON\.stringify/, 'the fused program does not echo values either');
 });
