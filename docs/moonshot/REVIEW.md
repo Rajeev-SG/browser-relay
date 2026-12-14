@@ -150,3 +150,44 @@ BENCH_BRANCH_REF=346bdf5 BROWSER_RELAY_EXPERIMENTAL= /usr/local/bin/node \
   --input-type=module - bench/results/heldout-real-sites-defaults.json \
   < <(sed -e 's|"./lib/|"./bench/lib/|' -e '/name: "branch-fast"/d' bench/heldout-real-sites.mjs)
 ```
+
+## Fourth check
+
+**Yes — the default path at `4ce784b` is safe to install over `74d0e512`. No remaining blocker in the reviewed range.** Opt-in features stayed off for the holdout and compatibility checks.
+
+- The frame resolver fetches owners concurrently and joins their scopes in depth order. Grandchildren inherit the completed parent scope regardless of response order. The same test failed on `346bdf5`, which accepted an ambiguous choice, and passed on `4ce784b`, which returned `ambiguous_target`. [extension/automation.js:641](../../extension/automation.js#L641), [tests/frame-scope.test.mjs:42](../../tests/frame-scope.test.mjs#L42)
+- The daemon compares the executor after reading the body. If it changed, the daemon waits for the current executor and rechecks Origin and protocol before any dispatch. There is no asynchronous gap between that final check and the socket selection. The isolated reconnect regression rejected the request from the prior extension and sent nothing to either executor. [server/relay-server.js:1265](../../server/relay-server.js#L1265), [tests/moonshot-blockers.test.mjs:626](../../tests/moonshot-blockers.test.mjs#L626)
+- The deployed CLI's `read` and MCP's `browser_observe` both returned invoice fixture content through the candidate daemon and extension using their normal JSON transport. Node 24 passed 187 tests with 12 skips and no failures. Isolated Chromium passed 40/40. The live installation was outside this check.
+
+### Default-only public holdout
+
+Both builds passed **57/64**. Median observe was **1.69–4.73× faster** and read was **1.86–6.49× faster**. TradeHero and Singulyr had no eligible navigation link, and the Singulyr scroll check failed in both builds. This run fetched each document twice across both builds and blocked seven analytics requests and 59 other disallowed requests. It recorded seven fetch or interception errors. All observations were uncached.
+
+Each cell is **passed/attempted · p50/p95 ms**. Navigation timings each come from one sample.
+
+| Site | Task | Deployed source | Candidate defaults |
+|---|---|---:|---:|
+| rajeevg.com | Observe | 5/5 · 48.33 / 60.63 | 5/5 · 10.22 / 23.14 |
+| rajeevg.com | Read | 5/5 · 36.11 / 50.25 | 5/5 · 10.02 / 10.71 |
+| rajeevg.com | Scroll | 5/5 · 64.82 / 68.17 | 5/5 · 64.65 / 66.03 |
+| rajeevg.com | Click to navigate | 1/1 · 202.65 / 202.65 | 1/1 · 164.25 / 164.25 |
+| paidmediadecoded.com | Observe | 5/5 · 78.71 / 98.56 | 5/5 · 46.70 / 64.07 |
+| paidmediadecoded.com | Read | 5/5 · 82.80 / 86.16 | 5/5 · 44.61 / 45.89 |
+| paidmediadecoded.com | Scroll | 5/5 · 64.16 / 68.61 | 5/5 · 64.73 / 65.64 |
+| paidmediadecoded.com | Click to navigate | 1/1 · 236.11 / 236.11 | 1/1 · 293.42 / 293.42 |
+| thetradehero.com | Observe | 5/5 · 62.14 / 69.62 | 5/5 · 31.21 / 44.08 |
+| thetradehero.com | Read | 5/5 · 54.41 / 65.89 | 5/5 · 28.62 / 31.64 |
+| thetradehero.com | Scroll | 5/5 · 66.30 / 74.49 | 5/5 · 62.64 / 66.62 |
+| thetradehero.com | Click to navigate | 0/1 · — | 0/1 · — |
+| singulyr.com | Observe | 5/5 · 35.80 / 40.42 | 5/5 · 9.94 / 13.92 |
+| singulyr.com | Read | 5/5 · 33.82 / 36.74 | 5/5 · 5.21 / 5.74 |
+| singulyr.com | Scroll | 0/5 · — | 0/5 · — |
+| singulyr.com | Click to navigate | 0/1 · — | 0/1 · — |
+
+```sh
+/usr/local/bin/node --test
+/usr/local/bin/node scripts/run-browser-tests.mjs
+BENCH_BRANCH_REF=4ce784b BROWSER_RELAY_EXPERIMENTAL= /usr/local/bin/node \
+  --input-type=module - /tmp/relay-fourth-holdout.json \
+  < <(sed -e 's|"./lib/|"./bench/lib/|' -e '/name: "branch-fast"/d' bench/heldout-real-sites.mjs)
+```
