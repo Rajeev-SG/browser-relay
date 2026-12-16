@@ -2,13 +2,76 @@ name: Test
 
 on:
   push:
+    branches: [main]
   pull_request:
 
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
+  changes:
+    name: Detect changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      code: ${{ steps.diff.outputs.code }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+
+      - name: Detect code changes
+        id: diff
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+        run: |
+          set +e
+          if [ "$EVENT_NAME" != "pull_request" ]; then
+            echo "code=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          base="$BASE_SHA"
+          if [ -z "$base" ] || ! git cat-file -e "$base^{commit}" 2>/dev/null; then
+            git fetch --no-tags --depth=1 origin "$base" >/dev/null 2>&1 || \
+              git fetch --no-tags --depth=1 origin "${BASE_REF:-main}" >/dev/null 2>&1
+            if ! git cat-file -e "$base^{commit}" 2>/dev/null; then
+              base="$(git rev-parse FETCH_HEAD 2>/dev/null)"
+            fi
+          fi
+          if [ -z "$base" ] || ! git cat-file -e "$base^{commit}" 2>/dev/null; then
+            echo "code=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          changed=$(git diff --name-only "$base" HEAD 2>/dev/null) || {
+            echo "code=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          }
+          code=false
+          while IFS= read -r path; do
+            [ -z "$path" ] && continue
+            case "$path" in
+              docs/*) continue ;;
+              *.md|*.mdx)
+                case "$path" in
+                  src/*|app/*|lib/*|scripts/*|tests/*|test/*|functions/*|packages/*|workers/*|cmd/*|internal/*|components/*|server/*|extension/*|hub/*|skills/*|bin/*|delivery/*|templates/*|launchd/*|codex/*|opencode/*|omp/*|issue-dispatch/*|relay/*|shell/*|project_recall/*) code=true ;;
+                esac
+                continue ;;
+              *.png|*.jpg|*.jpeg|*.gif|*.svg) continue ;;
+            esac
+            code=true
+          done <<< "$changed"
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+
   test:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -17,19 +80,35 @@ jobs:
           - windows-latest
 
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 8
 
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Cache Node.js toolchain
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.tool_cache }}/node/20.20.2
+          key: ${{ runner.os }}-node-20.20.2
+
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: '20.20.2'
           cache: npm
+          cache-dependency-path: package-lock.json
+
+      - name: Cache node_modules
+        id: modules-cache
+        uses: actions/cache@v4
+        with:
+          path: node_modules
+          key: node-modules-${{ runner.os }}-${{ runner.arch }}-node-20.20.2-${{ hashFiles('package-lock.json') }}
 
       - name: Install dependencies
-        run: npm ci
+        if: steps.modules-cache.outputs.cache-hit != 'true'
+        run: npm ci --prefer-offline --no-audit
 
       - name: Audit production dependencies
         if: runner.os == 'Linux'
@@ -37,3 +116,19 @@ jobs:
 
       - name: Run tests
         run: npm test
+
+  check:
+    name: Check
+    needs: [changes, test]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Verify all jobs passed or were skipped
+        run: |
+          echo "changes=${{ needs.changes.result }} code=${{ needs.changes.outputs.code }} test=${{ needs.test.result }}"
+          if [ "${{ needs.changes.result }}" != "success" ]; then exit 1; fi
+          case "${{ needs.test.result }}" in
+            success|skipped) echo "test: ${{ needs.test.result }}" ;;
+            *) echo "test: ${{ needs.test.result }}"; exit 1 ;;
+          esac

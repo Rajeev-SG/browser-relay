@@ -33,7 +33,11 @@ const HEALTH_URL = `${RELAY_URL}/`;
 let remoteContext = null;
 const sys = platform();
 const WINDOWS_SERVICE_PATHS = windowsServicePaths();
-const LOG_FILE = sys === "win32" ? WINDOWS_SERVICE_PATHS.stdoutLog : "/tmp/browser-relay.log";
+const LOG_FILE = sys === "win32"
+  ? WINDOWS_SERVICE_PATHS.stdoutLog
+  : sys === "darwin"
+    ? join(homedir(), "Library/Logs/browser-relay/browser-relay.log")
+    : "/tmp/browser-relay.log";
 const ERR_LOG_FILE = sys === "win32" ? WINDOWS_SERVICE_PATHS.stderrLog : "/tmp/browser-relay.error.log";
 
 async function run() {
@@ -699,7 +703,7 @@ function logs() {
       "Get-Content -LiteralPath $args -Tail 100 -Wait",
       ...available,
     ], { stdio: "inherit", windowsHide: true })
-    : spawn("tail", ["-f", LOG_FILE, ERR_LOG_FILE], { stdio: "inherit" });
+    : spawn("tail", ["-f", ...available], { stdio: "inherit" });
   child.on("error", (error) => {
     console.error(`Could not follow service logs: ${error.message}`);
     process.exitCode = 1;

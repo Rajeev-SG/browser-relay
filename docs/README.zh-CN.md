@@ -360,7 +360,7 @@ Linux 服务: ~/.config/systemd/user/browser-relay.service
 Windows 任务: BrowserRelay
 Windows 定义: %LOCALAPPDATA%\BrowserRelay\task.xml
 
-macOS 日志: /tmp/browser-relay.log, /tmp/browser-relay.error.log
+macOS 日志: ~/Library/Logs/browser-relay/browser-relay.log（滚动，按 profile 命名）, /tmp/browser-relay.error.log
 Linux 日志: journalctl --user -u browser-relay
 Windows 日志: %LOCALAPPDATA%\BrowserRelay\logs\browser-relay.log
               %LOCALAPPDATA%\BrowserRelay\logs\browser-relay.error.log
