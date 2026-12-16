@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { createServer } from "node:http";
-import { readFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, unlinkSync } from "node:fs";
+import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { randomUUID } from "node:crypto";
@@ -42,9 +43,72 @@ const serverStartTime = Date.now();
 // ---------------------------------------------------------------------------
 // Logging
 // ---------------------------------------------------------------------------
+const LOG_DIR = process.env.BROWSER_RELAY_LOG_DIR || join(homedir(), "Library/Logs/browser-relay");
+const LOG_MAX_BYTES = (() => {
+  const n = Number(process.env.BROWSER_RELAY_LOG_MAX_BYTES);
+  return Number.isFinite(n) && n > 0 ? Math.floor(n) : 5 * 1024 * 1024;
+})();
+const LOG_ROTATIONS = 3;
+// Under launchd stdout is the legacy /tmp file; the collector also reads the
+// persistent file, so service processes write JSON only to the persistent one.
+const SERVICE_LOGS_TO_FILE = process.platform === "darwin" && Boolean(process.env.XPC_SERVICE_NAME);
+const LOG_TO_FILE = !process.env.NODE_TEST_CONTEXT || Boolean(process.env.BROWSER_RELAY_LOG_DIR);
+
+function resolveLogProfile() {
+  const fromEnv = process.env.BROWSER_RELAY_PROFILE;
+  const fromLaunchd = (process.env.XPC_SERVICE_NAME || "").match(/^org\.browser-relay\.(.+)\.service$/)?.[1];
+  const raw = (fromEnv || fromLaunchd || "").replace(/[^A-Za-z0-9._-]/g, "");
+  return raw && raw !== "default" ? raw : "";
+}
+
+let logFilePath = null;
+let logFileBytes = 0;
+if (LOG_TO_FILE) {
+  try {
+    mkdirSync(LOG_DIR, { recursive: true });
+    const profile = resolveLogProfile();
+    logFilePath = join(LOG_DIR, profile ? `browser-relay-${profile}.log` : "browser-relay.log");
+  } catch {
+    logFilePath = null;
+  }
+  if (logFilePath) {
+    try { logFileBytes = statSync(logFilePath).size; } catch { logFileBytes = 0; }
+  }
+}
+
+function rotateLogFile() {
+  for (let i = LOG_ROTATIONS - 1; i >= 1; i--) {
+    const from = `${logFilePath}.${i}`;
+    if (!existsSync(from)) continue;
+    try { unlinkSync(`${logFilePath}.${i + 1}`); } catch { /* absent */ }
+    renameSync(from, `${logFilePath}.${i + 1}`);
+  }
+  try { unlinkSync(`${logFilePath}.${LOG_ROTATIONS + 1}`); } catch { /* absent */ }
+  renameSync(logFilePath, `${logFilePath}.1`);
+  logFileBytes = 0;
+}
+
+function appendLogLine(line) {
+  if (!logFilePath) return false;
+  const data = `${line}\n`;
+  const bytes = Buffer.byteLength(data);
+  try {
+    if (logFileBytes > 0 && logFileBytes + bytes > LOG_MAX_BYTES) rotateLogFile();
+  } catch { /* keep appending to the current file if rotation fails */ }
+  try {
+    appendFileSync(logFilePath, data);
+    logFileBytes += bytes;
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function log(event, level, data = {}) {
   const timestamp = new Date().toISOString();
-  console.log(JSON.stringify({ timestamp, event, level, ...data }));
+  const line = JSON.stringify({ timestamp, event, level, ...data });
+  const written = appendLogLine(line);
+  if (!SERVICE_LOGS_TO_FILE || !written) console.log(line);
 }
 
 const LOG = {
@@ -1202,13 +1266,34 @@ function untrustedApiRequest(req) {
 // ---------------------------------------------------------------------------
 // HTTP Server
 // ---------------------------------------------------------------------------
+// Log a plain path only: request paths that look like URLs or encoded data
+// collapse to "/" so no URL or payload reaches a log line.
+function loggablePath(path) {
+  return /^(\/[A-Za-z0-9_-]+)*\/?$/.test(path) ? path : "/";
+}
+
 const server = createServer(async (req, res) => {
-  const startTime = Date.now();
+  const startNs = process.hrtime.bigint();
   const url = new URL(req.url || "/", `http://${req.headers.host || "localhost"}`);
   const path = url.pathname;
+  const loggedPath = loggablePath(path);
 
   if (path !== "/extension/status") {
-    LOG.info("http.request", { method: req.method, path, remote: req.socket.remoteAddress || "unknown" });
+    const remote = req.socket.remoteAddress || "unknown";
+    let logged = false;
+    const logRequest = () => {
+      if (logged) return;
+      logged = true;
+      LOG.info("http.request", {
+        method: req.method,
+        path: loggedPath,
+        remote,
+        status: res.headersSent ? res.statusCode : 499,
+        durationMs: Math.round(Number(process.hrtime.bigint() - startNs) / 1e3) / 1e3,
+      });
+    };
+    res.once("finish", logRequest);
+    res.once("close", logRequest);
   }
 
   // Health probe
@@ -1258,7 +1343,7 @@ const server = createServer(async (req, res) => {
   if (path.startsWith("/api/")) {
     const rejection = untrustedApiRequest(req);
     if (rejection) {
-      LOG.warn("http.rejected", { method: req.method, path, code: rejection.code });
+      LOG.warn("http.rejected", { method: req.method, path: loggedPath, code: rejection.code });
       return writeError(res, rejection);
     }
     if (isAutomationPath(path)) {
@@ -1346,9 +1431,8 @@ const server = createServer(async (req, res) => {
       const querySession = new URL(req.url, "http://localhost").searchParams.get("sessionId") || undefined;
       try { await leaseContext.run({ sessionId: querySession }, () => handler(req, res)); }
       catch (err) {
-        const message = err instanceof Error ? err.message : String(err);
         const status = err instanceof ApiError ? err.status : 500;
-        LOG.error("api.error", { path, status, error: message });
+        LOG.error("api.error", { path: loggedPath, status });
         writeError(res, err);
       }
       return;

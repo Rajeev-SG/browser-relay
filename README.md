@@ -391,7 +391,7 @@ Windows definition: %LOCALAPPDATA%\BrowserRelay\task.xml
 Logs:
 
 ```text
-macOS: /tmp/browser-relay.log, /tmp/browser-relay.error.log
+macOS: ~/Library/Logs/browser-relay/browser-relay.log (rotated, profile-named), /tmp/browser-relay.error.log
 Linux: journalctl --user -u browser-relay
 Windows: %LOCALAPPDATA%\BrowserRelay\logs\browser-relay.log
          %LOCALAPPDATA%\BrowserRelay\logs\browser-relay.error.log
