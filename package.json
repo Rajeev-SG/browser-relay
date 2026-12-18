@@ -39,6 +39,7 @@
     "hub:deploy": "wrangler deploy --config hub/wrangler.toml",
     "mcp": "node server/mcp-server.js",
     "test": "node --test",
+    "review": "npm test",
     "pack:dry-run": "npm pack --dry-run",
     "sync-version": "node scripts/sync-version.mjs",
     "prepublishOnly": "node scripts/check-publish.mjs && node scripts/sync-version.mjs",
