@@ -162,11 +162,13 @@ export async function setupBenchEnv({
   viewport = { width: 1280, height: 960 },
   startUrl = "about:blank",
   serviceWorkers,
+  patchExtension, // bench-only hook: async (extDir) => void, runs on the copied extension
 } = {}) {
   const { buildDir, sha, ephemeral } = await materializeBuild(gitRef);
   const runDir = await mkdtemp(join(tmpdir(), "relay-moonshot-run-"));
   const extDir = join(runDir, "extension");
   await cp(join(buildDir, "extension"), extDir, { recursive: true });
+  if (patchExtension) await patchExtension(extDir);
 
   // Reserve an ephemeral port (never 18795-18798)
   const reservation = createServer();

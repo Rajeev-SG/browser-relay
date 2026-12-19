@@ -1,0 +1,355 @@
+{
+  "measuredAt": "2026-12-19T02:21:05.405Z",
+  "gitRef": "WORKTREE",
+  "sha": "0b66889",
+  "chromeVersion": "153.0.8010.12",
+  "nodeVersion": "v24.14.0",
+  "runs": 15,
+  "stageSummary": {
+    "httpPingDebugMs": {
+      "n": 15,
+      "p50": 0.24,
+      "p95": 0.55,
+      "mean": 0.31,
+      "std": 0.15,
+      "min": 0.17,
+      "max": 0.75,
+      "ci95": [
+        0.23,
+        0.4
+      ]
+    },
+    "extensionCapabilitiesHopMs": {
+      "n": 15,
+      "p50": 0.41,
+      "p95": 0.77,
+      "mean": 0.45,
+      "std": 0.19,
+      "min": 0.31,
+      "max": 1.05,
+      "ci95": [
+        0.34,
+        0.55
+      ]
+    },
+    "singleEvalNoopMs": {
+      "n": 15,
+      "p50": 1.25,
+      "p95": 4.33,
+      "mean": 1.84,
+      "std": 1.53,
+      "min": 0.65,
+      "max": 6.24,
+      "ci95": [
+        0.99,
+        2.69
+      ]
+    },
+    "observeFullMs": {
+      "n": 15,
+      "p50": 2.79,
+      "p95": 4.25,
+      "mean": 2.94,
+      "std": 0.78,
+      "min": 2.05,
+      "max": 5.21,
+      "ci95": [
+        2.5,
+        3.37
+      ]
+    },
+    "observeDiffMs": {
+      "n": 15,
+      "p50": 2.67,
+      "p95": 4.27,
+      "mean": 2.88,
+      "std": 0.78,
+      "min": 2,
+      "max": 4.79,
+      "ci95": [
+        2.45,
+        3.31
+      ]
+    },
+    "observeBackgroundTabMs": {
+      "n": 15,
+      "p50": 6.39,
+      "p95": 9.58,
+      "mean": 6.74,
+      "std": 2.08,
+      "min": 4.33,
+      "max": 10.59,
+      "ci95": [
+        5.59,
+        7.89
+      ]
+    },
+    "actionClickOnlyNoObserveMs": {
+      "n": 15,
+      "p50": 16.87,
+      "p95": 22.19,
+      "mean": 17.79,
+      "std": 3.35,
+      "min": 15.82,
+      "max": 29.66,
+      "ci95": [
+        15.93,
+        19.65
+      ]
+    },
+    "actionBatch5With120msWaitAndObserveMs": {
+      "n": 15,
+      "p50": 167.32,
+      "p95": 172.98,
+      "mean": 167.32,
+      "std": 2.95,
+      "min": 161.46,
+      "max": 173.14,
+      "ci95": [
+        165.69,
+        168.96
+      ]
+    },
+    "actionBatch5ZeroDelayNoObserveMs": {
+      "n": 15,
+      "p50": 37.29,
+      "p95": 43.26,
+      "mean": 38.55,
+      "std": 2.37,
+      "min": 36.35,
+      "max": 43.85,
+      "ci95": [
+        37.24,
+        39.87
+      ]
+    },
+    "actionBatch5ZeroDelayWithObserveMs": {
+      "n": 15,
+      "p50": 41.82,
+      "p95": 43.98,
+      "mean": 41.75,
+      "std": 1.42,
+      "min": 39.66,
+      "max": 45.44,
+      "ci95": [
+        40.97,
+        42.54
+      ]
+    },
+    "playwrightDirectZeroDelayMs": {
+      "n": 15,
+      "p50": 93.38,
+      "p95": 115.62,
+      "mean": 97.96,
+      "std": 8.75,
+      "min": 92.12,
+      "max": 117.84,
+      "ci95": [
+        93.11,
+        102.81
+      ]
+    },
+    "playwrightDirect120msMs": {
+      "n": 15,
+      "p50": 278.15,
+      "p95": 291.15,
+      "mean": 280.65,
+      "std": 8.45,
+      "min": 271.09,
+      "max": 292.23,
+      "ci95": [
+        275.97,
+        285.33
+      ]
+    },
+    "pageLoadLocalMs": {
+      "n": 15,
+      "p50": 6.88,
+      "p95": 10.08,
+      "mean": 7.26,
+      "std": 1.78,
+      "min": 5.49,
+      "max": 12.42,
+      "ci95": [
+        6.27,
+        8.24
+      ]
+    }
+  },
+  "theoreticalCeilings": {
+    "llmDecisionRoundTrip": {
+      "measuredBaselineMs": 3800,
+      "theoreticalFloorColdSingleTurnMs": 450,
+      "theoreticalFloorWarmWorkflowReuseMs": 0,
+      "recoverableFactor": "∞ (0 ms / $0 on repeated workflows; 4-8x on cold batched planning)"
+    },
+    "transportHttpWsHops": {
+      "measuredLocalHopMs": 0.24,
+      "measuredExtensionHopMs": 0.41,
+      "theoreticalLocalFloorMs": 0.3,
+      "theoreticalRemoteFloorFormula": "1 × RTT (single batched/workflow RPC instead of N×RTT)",
+      "rtt20msFloorMs": 20,
+      "rtt80msFloorMs": 80
+    },
+    "extensionMessagingAndCdp": {
+      "measuredSingleEvalMs": 1.25,
+      "measured5ActionBatchZeroDelayNoObsMs": 37.29,
+      "theoreticalFusedEvalFloorMs": 1.5,
+      "recoverableMsPer5ActionBatch": 35.79
+    },
+    "observationAndPaintStall": {
+      "measuredForegroundObserveMs": 2.79,
+      "measuredBackgroundObserveMs": 6.39,
+      "theoreticalSkipOrFastObserveMs": 5,
+      "recoverableForegroundMs": -2.21,
+      "recoverableBackgroundMs": 1.39
+    },
+    "waitPollingOvershoot": {
+      "measured120msBatchMs": 167.32,
+      "measuredZeroDelayBatchMs": 41.82,
+      "observedOvershootOver120ms": 5.5,
+      "theoreticalMutationObserverOverheadMs": 1
+    },
+    "parallelThroughputFloor": {
+      "singleTabBaselineLlmTasksPerSec": 0.23,
+      "singleTabDeterministicTargetMs": 10,
+      "parallel16TabTheoreticalTasksPerSec": 1600
+    }
+  },
+  "sotaReference": {
+    "source": "Rajeev-SG/web-automation-microbench (local read-only copy of published leaderboard metrics)",
+    "task": "TodoMVC (add two todos, toggle first, filter Active, verify DOM + localStorage)",
+    "pinnedModel": "z-ai/glm-5.3-flash (OpenRouter, latency-sorted, Makora $0.075/M in, $0.0375/M cached, $0.25/M out)",
+    "competitors": [
+      {
+        "harness": "BrowserSkill",
+        "pass": "2/2",
+        "medianMs": 4100,
+        "tokensIn": 6200,
+        "tokensOut": 97,
+        "costUsd": 0.0005,
+        "realWorkCorpus": "2/11"
+      },
+      {
+        "harness": "browser-relay (baseline microbench)",
+        "pass": "2/2",
+        "medianMs": 4300,
+        "tokensIn": 5900,
+        "tokensOut": 95,
+        "costUsd": 0.0005,
+        "realWorkCorpus": "22/33"
+      },
+      {
+        "harness": "browser-cli",
+        "pass": "2/2",
+        "medianMs": 6200,
+        "tokensIn": 8600,
+        "tokensOut": 128,
+        "costUsd": 0.0007,
+        "realWorkCorpus": null
+      },
+      {
+        "harness": "pinchtab",
+        "pass": "2/2",
+        "medianMs": 8300,
+        "tokensIn": 5100,
+        "tokensOut": 200,
+        "costUsd": 0.0003,
+        "realWorkCorpus": null
+      },
+      {
+        "harness": "browser-use",
+        "pass": "2/2",
+        "medianMs": 8700,
+        "tokensIn": null,
+        "tokensOut": null,
+        "costUsd": null,
+        "realWorkCorpus": null
+      },
+      {
+        "harness": "Browser Harness",
+        "pass": "2/2",
+        "medianMs": 9900,
+        "tokensIn": 6200,
+        "tokensOut": 190,
+        "costUsd": 0.0005,
+        "realWorkCorpus": null
+      },
+      {
+        "harness": "Playwriter",
+        "pass": "2/2",
+        "medianMs": 10100,
+        "tokensIn": null,
+        "tokensOut": null,
+        "costUsd": null,
+        "realWorkCorpus": null
+      },
+      {
+        "harness": "chrome-devtools-mcp",
+        "pass": "5/5",
+        "medianMs": 11800,
+        "tokensIn": 12600,
+        "tokensOut": 89,
+        "costUsd": 0.0048,
+        "realWorkCorpus": null
+      },
+      {
+        "harness": "Stagehand v4",
+        "pass": "1/4",
+        "medianMs": 13100,
+        "tokensIn": 6600,
+        "tokensOut": 1850,
+        "costUsd": 0.0007,
+        "realWorkCorpus": null
+      },
+      {
+        "harness": "playwright-cli",
+        "pass": "5/5",
+        "medianMs": 14700,
+        "tokensIn": 21700,
+        "tokensOut": 113,
+        "costUsd": 0.0083,
+        "realWorkCorpus": null
+      },
+      {
+        "harness": "raw-playwright baseline (LLM loop)",
+        "pass": "3/4",
+        "medianMs": 42700,
+        "tokensIn": 18100,
+        "tokensOut": 410,
+        "costUsd": 0.001,
+        "realWorkCorpus": "17/33"
+      },
+      {
+        "harness": "Browser Use Pi",
+        "pass": "7/10",
+        "medianMs": 53500,
+        "tokensIn": 6600,
+        "tokensOut": 700,
+        "costUsd": 0.001,
+        "realWorkCorpus": "4/11"
+      }
+    ],
+    "upstreamRelayDoc": {
+      "source": "docs/browser-use-comparison.md (2026-09-09 balanced suite, N=8)",
+      "local": {
+        "legacyPerStepMs": 262.1,
+        "legacyMinimalMs": 254.1,
+        "actionsBatchMs": 288.1,
+        "playwrightOverRelayCdpMs": 329.2
+      },
+      "rtt50ms": {
+        "legacyPerStepMs": 2210.6,
+        "legacyMinimalMs": 1702.3,
+        "actionsBatchMs": 394.4,
+        "playwrightOverRelayCdpMs": 2466.8
+      },
+      "codexNativeHeaded": {
+        "axSingleStepMs": 902,
+        "axBatchMs": 436,
+        "nativePlaywrightMs": 788,
+        "relayActionsHeadedMs": 258.4
+      }
+    }
+  }
+}
