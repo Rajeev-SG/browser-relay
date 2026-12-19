@@ -708,6 +708,19 @@ export function createAutomation({
       sessionId,
     );
   }
+  // After a wheel dispatch: wait only until the viewport has actually moved
+  // (first frame where scrollX/scrollY differ from `before`), at most two
+  // frames or 40 ms, and return the post-scroll metadata in the same
+  // evaluation. The old awaitPaint always burned two frames and a second
+  // metadata round trip. Background tabs flush layout and yield once.
+  async function awaitScrollSettled(tabId, before, sessionId) {
+    const { scrollX: bx, scrollY: by } = before.viewport;
+    return evaluate(
+      tabId,
+      `new Promise(resolve=>{const meta=()=>({url:location.href,title:document.title,viewport:{width:innerWidth,height:innerHeight,scrollX,scrollY,dpr:devicePixelRatio},readyState:document.readyState,background:document.visibilityState==='hidden'});if(document.visibilityState==='hidden'){void document.documentElement?.offsetHeight;setTimeout(()=>resolve(meta()),0);return;}const timer=setTimeout(()=>resolve(meta()),40);let frames=0;const tick=()=>{frames++;if(scrollX!==${JSON.stringify(bx)}||scrollY!==${JSON.stringify(by)}||frames>=2){clearTimeout(timer);resolve(meta());return;}requestAnimationFrame(tick);};requestAnimationFrame(tick);})`,
+      sessionId,
+    );
+  }
   function fnv1aHex(str) {
     let h = 0x811c9dc5;
     for (let i = 0; i < str.length; i++) {
@@ -1698,6 +1711,7 @@ export function createAutomation({
             "(document.querySelector('main')||document.body).innerText",
           )
         : undefined;
+      let settled;
       if (node) await callTarget("scroll", action);
       else if (before.background) {
         const at = await point(tabId, action, { allowBackground: true, prefetchedMeta: before });
@@ -1714,8 +1728,9 @@ export function createAutomation({
           deltaX: action.deltaX || 0,
           deltaY: action.deltaY || 0,
         });
+        settled = await awaitScrollSettled(tabId, before);
       }
-      await awaitPaint(tabId);
+      if (!settled) await awaitPaint(tabId);
       let contentChanged;
       if (action.waitForChange) {
         const deadline = Date.now() + (action.timeoutMs || 1500);
@@ -1729,7 +1744,10 @@ export function createAutomation({
           await pause(50, signal);
         } while (true);
       }
-      const after = await evaluate(tabId, metadataExpression);
+      const after =
+        settled && contentChanged === undefined
+          ? settled
+          : await evaluate(tabId, metadataExpression);
       return {
         scrolled: true,
         strategy: node || before.background ? "dom" : "wheel",

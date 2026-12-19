@@ -29,6 +29,7 @@ async function instrument(extDir) {
   wrap("async function cdp(tabId, method, params = {}, sessionId) {", "cdp",
     `method + (params && params.type ? ":" + params.type : (params && params.expression ? ":" + String(params.expression).slice(0, 24) : ""))`);
   wrap("async function awaitPaint(tabId, sessionId) {", "awaitPaint", `"awaitPaint"`);
+  wrap("async function awaitScrollSettled(tabId, before, sessionId) {", "awaitScrollSettled", `"awaitScrollSettled"`);
   await writeFile(f, src);
 }
 

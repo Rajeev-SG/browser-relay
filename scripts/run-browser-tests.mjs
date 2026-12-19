@@ -11,6 +11,7 @@ const result = spawnSync(
     "tests/browser-activity.test.mjs",
     "tests/browser-background.test.mjs",
     "tests/browser-blockers.test.mjs",
+    "tests/browser-scroll.test.mjs",
   ],
   { stdio: "inherit", env: { ...process.env, BROWSER_RELAY_E2E: "1" } },
 );

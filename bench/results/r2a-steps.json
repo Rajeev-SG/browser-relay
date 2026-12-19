@@ -1,0 +1,155 @@
+{
+  "label": "scroll-A",
+  "node": "v24.14.0",
+  "runs": 60,
+  "measuredAt": "2026-12-19T02:24:17.228Z",
+  "clicksObserved": 63,
+  "results": {
+    "click": {
+      "clientWallMs": {
+        "n": 60,
+        "p50": 15.78,
+        "p95": 18.67,
+        "mean": 15.75,
+        "std": 1.72,
+        "min": 12.21,
+        "max": 20.33,
+        "ci95": [
+          15.31,
+          16.2
+        ]
+      },
+      "steps": {
+        "Runtime.evaluate:(() => {\n      const fn ": {
+          "n": 60,
+          "p50": 0.7,
+          "p95": 1.1,
+          "mean": 0.78,
+          "std": 0.58,
+          "min": 0.4,
+          "max": 4.2,
+          "ci95": [
+            0.63,
+            0.93
+          ],
+          "callsPerRun": 1
+        },
+        "Input.dispatchMouseEvent:mouseMoved": {
+          "n": 60,
+          "p50": 12.65,
+          "p95": 15.68,
+          "mean": 12.59,
+          "std": 1.97,
+          "min": 7.4,
+          "max": 17.4,
+          "ci95": [
+            12.08,
+            13.1
+          ],
+          "callsPerRun": 1
+        },
+        "Input.dispatchMouseEvent:mousePressed": {
+          "n": 60,
+          "p50": 0.9,
+          "p95": 1.8,
+          "mean": 0.95,
+          "std": 0.39,
+          "min": 0.4,
+          "max": 2,
+          "ci95": [
+            0.85,
+            1.05
+          ],
+          "callsPerRun": 1
+        },
+        "Input.dispatchMouseEvent:mouseReleased": {
+          "n": 60,
+          "p50": 0.4,
+          "p95": 0.7,
+          "mean": 0.44,
+          "std": 0.17,
+          "min": 0.2,
+          "max": 1.3,
+          "ci95": [
+            0.4,
+            0.49
+          ],
+          "callsPerRun": 1
+        }
+      }
+    },
+    "scroll": {
+      "clientWallMs": {
+        "n": 60,
+        "p50": 47.58,
+        "p95": 51.64,
+        "mean": 47.55,
+        "std": 2.61,
+        "min": 40.18,
+        "max": 55.24,
+        "ci95": [
+          46.88,
+          48.23
+        ]
+      },
+      "steps": {
+        "Runtime.evaluate:Promise.resolve({url:loc": {
+          "n": 60,
+          "p50": 0.6,
+          "p95": 1.01,
+          "mean": 0.63,
+          "std": 0.25,
+          "min": 0.3,
+          "max": 1.4,
+          "ci95": [
+            0.57,
+            0.7
+          ],
+          "callsPerRun": 1
+        },
+        "Input.dispatchMouseEvent:mouseWheel": {
+          "n": 60,
+          "p50": 27.2,
+          "p95": 32.41,
+          "mean": 27.28,
+          "std": 2.77,
+          "min": 21,
+          "max": 34.2,
+          "ci95": [
+            26.56,
+            27.99
+          ],
+          "callsPerRun": 1
+        },
+        "Runtime.evaluate:new Promise(resolve=>{co": {
+          "n": 60,
+          "p50": 17.4,
+          "p95": 20.63,
+          "mean": 17.58,
+          "std": 1.83,
+          "min": 13.9,
+          "max": 24.7,
+          "ci95": [
+            17.11,
+            18.05
+          ],
+          "callsPerRun": 1
+        },
+        "awaitScrollSettled": {
+          "n": 60,
+          "p50": 17.4,
+          "p95": 20.73,
+          "mean": 17.62,
+          "std": 1.83,
+          "min": 13.9,
+          "max": 24.7,
+          "ci95": [
+            17.14,
+            18.09
+          ],
+          "callsPerRun": 1
+        }
+      }
+    }
+  }
+}
