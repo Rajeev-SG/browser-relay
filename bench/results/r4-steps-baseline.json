@@ -1,0 +1,259 @@
+{
+  "label": "r4-baseline-navigate-key",
+  "node": "v24.14.0",
+  "runs": 40,
+  "measuredAt": "2026-12-19T02:32:11.986Z",
+  "clicksObserved": 43,
+  "results": {
+    "click": {
+      "clientWallMs": {
+        "n": 40,
+        "p50": 1.77,
+        "p95": 3.48,
+        "mean": 2.24,
+        "std": 2.47,
+        "min": 1.15,
+        "max": 16.97,
+        "ci95": [
+          1.45,
+          3.03
+        ]
+      },
+      "steps": {
+        "Runtime.evaluate:(() => {\n      const fn ": {
+          "n": 40,
+          "p50": 0.5,
+          "p95": 1.17,
+          "mean": 0.89,
+          "std": 1.98,
+          "min": 0.3,
+          "max": 12.9,
+          "ci95": [
+            0.26,
+            1.52
+          ],
+          "callsPerRun": 1
+        },
+        "Input.dispatchMouseEvent:mouseMoved": {
+          "n": 40,
+          "p50": 0.3,
+          "p95": 0.51,
+          "mean": 0.3,
+          "std": 0.27,
+          "min": 0,
+          "max": 1.8,
+          "ci95": [
+            0.22,
+            0.39
+          ],
+          "callsPerRun": 1
+        },
+        "Input.dispatchMouseEvent:mousePressed": {
+          "n": 40,
+          "p50": 0.3,
+          "p95": 0.71,
+          "mean": 0.4,
+          "std": 0.32,
+          "min": 0.1,
+          "max": 2.1,
+          "ci95": [
+            0.3,
+            0.5
+          ],
+          "callsPerRun": 1
+        },
+        "Input.dispatchMouseEvent:mouseReleased": {
+          "n": 40,
+          "p50": 0.2,
+          "p95": 0.31,
+          "mean": 0.22,
+          "std": 0.15,
+          "min": 0.1,
+          "max": 1,
+          "ci95": [
+            0.17,
+            0.27
+          ],
+          "callsPerRun": 1
+        }
+      }
+    },
+    "scroll": {
+      "clientWallMs": {
+        "n": 40,
+        "p50": 47.07,
+        "p95": 51.77,
+        "mean": 47.04,
+        "std": 2.57,
+        "min": 41.78,
+        "max": 52.65,
+        "ci95": [
+          46.22,
+          47.87
+        ]
+      },
+      "steps": {
+        "Runtime.evaluate:Promise.resolve({url:loc": {
+          "n": 40,
+          "p50": 0.6,
+          "p95": 0.8,
+          "mean": 0.6,
+          "std": 0.15,
+          "min": 0.3,
+          "max": 0.9,
+          "ci95": [
+            0.55,
+            0.65
+          ],
+          "callsPerRun": 1
+        },
+        "Input.dispatchMouseEvent:mouseWheel": {
+          "n": 40,
+          "p50": 26.95,
+          "p95": 29.7,
+          "mean": 26.53,
+          "std": 2.24,
+          "min": 21.7,
+          "max": 30.2,
+          "ci95": [
+            25.81,
+            27.24
+          ],
+          "callsPerRun": 1
+        },
+        "Runtime.evaluate:new Promise(resolve=>{co": {
+          "n": 40,
+          "p50": 16.85,
+          "p95": 22.4,
+          "mean": 17.41,
+          "std": 2.17,
+          "min": 13.2,
+          "max": 22.4,
+          "ci95": [
+            16.72,
+            18.11
+          ],
+          "callsPerRun": 1
+        },
+        "awaitScrollSettled": {
+          "n": 40,
+          "p50": 16.85,
+          "p95": 22.4,
+          "mean": 17.44,
+          "std": 2.18,
+          "min": 13.2,
+          "max": 22.6,
+          "ci95": [
+            16.74,
+            18.13
+          ],
+          "callsPerRun": 1
+        }
+      }
+    },
+    "navigate": {
+      "clientWallMs": {
+        "n": 40,
+        "p50": 9.35,
+        "p95": 10.58,
+        "mean": 9.46,
+        "std": 0.87,
+        "min": 8.37,
+        "max": 13.01,
+        "ci95": [
+          9.18,
+          9.73
+        ]
+      },
+      "steps": {
+        "Page.getFrameTree": {
+          "n": 40,
+          "p50": 4.8,
+          "p95": 5.31,
+          "mean": 4.81,
+          "std": 0.34,
+          "min": 4.3,
+          "max": 5.8,
+          "ci95": [
+            4.7,
+            4.93
+          ],
+          "callsPerRun": 2
+        },
+        "Page.navigate": {
+          "n": 40,
+          "p50": 2.7,
+          "p95": 3.8,
+          "mean": 2.78,
+          "std": 0.5,
+          "min": 2.1,
+          "max": 5,
+          "ci95": [
+            2.61,
+            2.94
+          ],
+          "callsPerRun": 1
+        },
+        "Runtime.evaluate:Promise.resolve({url:loc": {
+          "n": 40,
+          "p50": 0.9,
+          "p95": 1.6,
+          "mean": 0.93,
+          "std": 0.39,
+          "min": 0.4,
+          "max": 2.1,
+          "ci95": [
+            0.81,
+            1.06
+          ],
+          "callsPerRun": 1
+        }
+      }
+    },
+    "key": {
+      "clientWallMs": {
+        "n": 40,
+        "p50": 0.97,
+        "p95": 3.61,
+        "mean": 1.38,
+        "std": 1.23,
+        "min": 0.73,
+        "max": 7.34,
+        "ci95": [
+          0.99,
+          1.77
+        ]
+      },
+      "steps": {
+        "Input.dispatchKeyEvent:keyDown": {
+          "n": 40,
+          "p50": 0.4,
+          "p95": 1.64,
+          "mean": 0.66,
+          "std": 0.85,
+          "min": 0.2,
+          "max": 5.1,
+          "ci95": [
+            0.39,
+            0.93
+          ],
+          "callsPerRun": 1
+        },
+        "Input.dispatchKeyEvent:keyUp": {
+          "n": 40,
+          "p50": 0.2,
+          "p95": 0.66,
+          "mean": 0.29,
+          "std": 0.5,
+          "min": 0,
+          "max": 2.8,
+          "ci95": [
+            0.13,
+            0.45
+          ],
+          "callsPerRun": 1
+        }
+      }
+    }
+  }
+}

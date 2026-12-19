@@ -46,12 +46,12 @@ try {
     return performance.now() - t0;
   };
   const results = {};
-  const measure = async (name, actions, reset) => {
+  const measure = async (name, actions, reset, mk) => {
     const totals = [], steps = {}, counts = {};
     for (let i = 0; i < runs + 3; i++) {
       if (reset) await reset();
       await drain();
-      const ms = await act("prof", actions);
+      const ms = await act("prof", mk ? mk() : actions);
       const s = await drain();
       if (i < 3) continue;
       totals.push(ms);
@@ -64,6 +64,11 @@ try {
   await measure("click", [{ type: "click", target: { selector: "#b" } }]);
   const clicks = await env.page.evaluate(() => window.__c);
   await measure("scroll", [{ type: "scroll", x: 400, y: 350, deltaY: 300 }], () => env.page.evaluate(() => window.scrollTo(0, 0)));
+  const urls = [`${fixtures.baseUrl}/todomvc.html`, `${fixtures.baseUrl}/invoice-form.html`];
+  let flip = 0;
+  await measure("navigate", null, null, () => [{ type: "navigate", url: urls[flip++ % 2] }]);
+  await env.page.setContent(`<!doctype html><title>k</title><input id="i" autofocus>`);
+  await measure("key", [{ type: "key", key: "a" }], () => env.page.focus("#i"));
   const payload = { label, node: process.version, runs, measuredAt: new Date().toISOString(), clicksObserved: clicks, results };
   await writeFile(resolve(dirname(fileURLToPath(import.meta.url)), "results", out), JSON.stringify(payload, null, 2));
   for (const [n, r] of Object.entries(results)) {
