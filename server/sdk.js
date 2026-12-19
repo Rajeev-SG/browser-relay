@@ -4,7 +4,7 @@ import {
   remoteHttpBase,
 } from "./remote-protocol.js";
 import { randomUUID } from "node:crypto";
-import { WebSocket } from "ws";
+import http from "node:http";
 import { isAutomationPath, isTaskRequest } from "../extension/protocol.js";
 
 export class BrowserRelayError extends Error {
@@ -14,6 +14,45 @@ export class BrowserRelayError extends Error {
     this.payload = payload;
   }
 }
+
+// Plain-HTTP loopback/LAN requests go through node:http: the first global
+// fetch() in a process loads undici (~19 ms vs ~13 ms for node:http), which is
+// most of what a one-shot CLI call spends before it can talk to the relay.
+// https and the remote hub keep using fetch. Errors are shaped like fetch's
+// (TypeError "fetch failed", no .code, abort reason preserved) so callers and
+// error mapping are unchanged.
+function httpFetch(target, { method, headers, body, signal }) {
+  return new Promise((resolve, reject) => {
+    if (signal.aborted) return reject(signal.reason);
+    const req = http.request(target, { method, headers }, (res) => {
+      const chunks = [];
+      res.on("data", (c) => chunks.push(c));
+      res.on("error", fail);
+      res.on("end", () => {
+        signal.removeEventListener("abort", onAbort);
+        const text = Buffer.concat(chunks).toString("utf8");
+        resolve({
+          ok: res.statusCode >= 200 && res.statusCode < 300,
+          status: res.statusCode,
+          json: async () => JSON.parse(text),
+        });
+      });
+    });
+    const onAbort = () => {
+      req.destroy();
+      reject(signal.reason);
+    };
+    const fail = (cause) => {
+      signal.removeEventListener("abort", onAbort);
+      if (signal.aborted) return reject(signal.reason);
+      reject(new TypeError("fetch failed", { cause }));
+    };
+    signal.addEventListener("abort", onAbort, { once: true });
+    req.on("error", fail);
+    req.end(body);
+  });
+}
+
 export function createTransport({
   url = process.env.BROWSER_RELAY_URL || "http://127.0.0.1:18795",
   remoteDeviceId = process.env.BROWSER_RELAY_REMOTE_DEVICE_ID,
@@ -41,10 +80,12 @@ export function createTransport({
       timeoutMs,
     );
     try {
-      const response = await fetch(
-        remote
-          ? `${remoteHttpBase(remoteHost)}/v1/rpc`
-          : `${url.replace(/\/$/, "")}${path}`,
+      const target = remote
+        ? `${remoteHttpBase(remoteHost)}/v1/rpc`
+        : `${url.replace(/\/$/, "")}${path}`;
+      const send = /^http:/i.test(target) ? httpFetch : fetch;
+      const response = await send(
+        target,
         {
           method: remote ? "POST" : method,
           headers: {
@@ -102,6 +143,12 @@ export function createTransport({
   };
   return request;
 }
+// `ws` is only needed by the WebSocket transport; loading it eagerly cost every
+// SDK/CLI process ~9 ms of startup for HTTP-only callers.
+const WS_OPEN = 1; // WebSocket.OPEN
+let wsModule;
+const loadWebSocket = async () => (wsModule ||= (await import("ws")).WebSocket);
+
 export function createWsTransport({
   url = process.env.BROWSER_RELAY_URL || "http://127.0.0.1:18795",
 } = {}) {
@@ -112,9 +159,9 @@ export function createWsTransport({
   const inflight = new Map();
 
   const ensureOpen = () => {
-    if (socket && socket.readyState === WebSocket.OPEN) return Promise.resolve(socket);
+    if (socket && socket.readyState === WS_OPEN) return Promise.resolve(socket);
     if (connectPromise) return connectPromise;
-    connectPromise = new Promise((resolve, reject) => {
+    connectPromise = loadWebSocket().then((WebSocket) => new Promise((resolve, reject) => {
       const ws = new WebSocket(wsUrl);
       const timer = setTimeout(() => {
         try { ws.terminate(); } catch {}
@@ -146,7 +193,7 @@ export function createWsTransport({
         clearTimeout(timer);
         reject(new BrowserRelayError({ code: "transport_error", message: err.message }));
       });
-    }).finally(() => {
+    })).finally(() => {
       connectPromise = null;
     });
     return connectPromise;
@@ -195,7 +242,7 @@ export function createWsTransport({
       // a batch, its children) and hand back how far it got.
       let task, cancellationError;
       try {
-        ({ task } = await rpc(socket && socket.readyState === WebSocket.OPEN ? socket : await ensureOpen(), "POST",
+        ({ task } = await rpc(socket && socket.readyState === WS_OPEN ? socket : await ensureOpen(), "POST",
           `/api/tasks/${encodeURIComponent(taskId)}/cancel`, { sessionId }, { timeoutMs: 2500 }));
       } catch (cancelError) {
         cancellationError = cancelError.code || "transport_error";

@@ -38,3 +38,52 @@ for (const remote of [false,true]) {
     });
   }
 }
+
+test('local http transport keeps fetch-shaped errors for an unreachable relay',async()=>{
+  const probe=createServer();
+  await new Promise(r=>probe.listen(0,'127.0.0.1',r));
+  const {port}=probe.address();
+  await new Promise(r=>probe.close(r));
+  const error=await createTransport({url:`http://127.0.0.1:${port}`,remoteDeviceId:''})('GET','/api/debug').catch(e=>e);
+  assert.equal(error.code,'transport_error');
+  assert.equal(error.message,'fetch failed');
+  assert.equal(error.payload.retryable,true);
+});
+
+test('local http transport surfaces JSON error bodies, bad JSON and request bodies',async t=>{
+  const seen=[];
+  const server=createServer(async(req,res)=>{
+    let raw='';for await(const chunk of req)raw+=chunk;
+    seen.push({method:req.method,url:req.url,type:req.headers['content-type'],raw});
+    if(req.url==='/api/bad'){res.writeHead(200,{'Content-Type':'application/json'});return res.end('not json');}
+    if(req.url==='/api/denied'){res.writeHead(403,{'Content-Type':'application/json'});return res.end(JSON.stringify({ok:false,code:'origin_denied',message:'nope'}));}
+    res.writeHead(200,{'Content-Type':'application/json'});res.end(JSON.stringify({ok:true,echo:raw?JSON.parse(raw):null}));
+  });
+  await new Promise(r=>server.listen(0,'127.0.0.1',r));
+  t.after(()=>{server.closeAllConnections();server.close();});
+  const request=createTransport({url:`http://127.0.0.1:${server.address().port}/`,remoteDeviceId:''});
+  const echoed=(await request('POST','/api/read',{tabId:7,text:'é✓'})).echo;
+  assert.equal(echoed.tabId,7);
+  assert.equal(echoed.text,'é✓');
+  assert.equal(seen[0].type,'application/json');
+  assert.equal((await request('GET','/api/tabs?x=1')).echo,null);
+  assert.equal(seen[1].url,'/api/tabs?x=1');
+  const denied=await request('POST','/api/denied',{}).catch(e=>e);
+  assert.equal(denied.code,'origin_denied');
+  const bad=await request('GET','/api/bad').catch(e=>e);
+  assert.equal(bad.code,'transport_error');
+});
+
+test('createWsTransport still connects after the lazy ws import',async t=>{
+  const {WebSocketServer}=await import('ws');
+  const {createWsTransport}=await import('../server/sdk.js');
+  const server=createServer();
+  const wss=new WebSocketServer({server,path:'/ws'});
+  wss.on('connection',ws=>ws.on('message',raw=>{const m=JSON.parse(raw);ws.send(JSON.stringify({id:m.id,ok:true,result:{ok:true,pong:m.path}}));}));
+  await new Promise(r=>server.listen(0,'127.0.0.1',r));
+  t.after(()=>{for(const c of wss.clients)c.terminate();server.close();});
+  const ws=createWsTransport({url:`http://127.0.0.1:${server.address().port}`});
+  const result=await ws('GET','/api/debug');
+  assert.equal(result.pong,'/api/debug');
+  ws.close?.();
+});
