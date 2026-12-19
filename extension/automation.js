@@ -1881,7 +1881,9 @@ export function createAutomation({
       // before a fresh iframe is hit-testable and it is silently dropped.
       const settle = isChildFrame;
       if (settle) await awaitPaint(tabId);
-      await cdp(tabId, "Input.dispatchMouseEvent", { type: "mouseMoved", ...at });
+      const moved = cdp(tabId, "Input.dispatchMouseEvent", { type: "mouseMoved", ...at });
+      if (settle) await moved;
+      else moved.catch(() => {});
       for (let i = 1; i <= clickCount; i++) {
         await cdp(tabId, "Input.dispatchMouseEvent", {
           type: "mousePressed",
@@ -1896,6 +1898,7 @@ export function createAutomation({
           clickCount: i,
         });
       }
+      if (!settle) await moved;
       if (settle) await awaitPaint(tabId);
     } else {
       const mouseOps = [
