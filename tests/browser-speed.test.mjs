@@ -42,20 +42,22 @@ test("screenshots: fast encoding is lossless on every default route", options, a
   assert.equal(differing(inner(readPng(wholePage.data)), inner(await reference({ ...full, clip: { ...full.clip, height: wholePage.height } }))), 0);
 });
 
-test("a screenshot after an action shows a render that lands two animation frames later", options, async (t) => {
-  const env = await setupBrowser();
+test("a screenshot after an action shows a render that lands two or four animation frames later", options, async (t) => {
+  const env = await setupBrowser({ nativeVisibility: true });
   t.after(env.close);
   const { page, request, tab } = env;
+  await page.bringToFront();
   await page.evaluate(() => {
     document.body.innerHTML = '<button id="go">Go</button><div id="box" style="margin:100px;width:500px;height:500px"></div>';
-    document.getElementById("go").onclick = () => { const ink = window.ink; requestAnimationFrame(() => requestAnimationFrame(() => { document.getElementById("box").style.background = ink; })); };
+    document.getElementById("go").onclick = () => { let left = window.late; const step = () => (left-- ? requestAnimationFrame(step) : (document.getElementById("box").style.background = window.ink)); step(); };
   });
-  for (let i = 0; i < 15; i++) {
-    const ink = [20 + (i * 41) % 200, 20 + (i * 67) % 200, 20 + (i * 97) % 200];
-    await page.evaluate((c) => { window.ink = `rgb(${c})`; }, ink);
+  for (let i = 0; i < 24; i++) {
+    const ink = [20 + (i * 41) % 200, 20 + (i * 67) % 200, 20 + (i * 97) % 200], late = i % 2 ? 4 : 2;
+    await page.evaluate(([c, n]) => { window.ink = `rgb(${c})`; window.late = n; }, [ink, late]);
     const r = await request("POST", "/api/actions", { tabId: tab.id, observe: "screenshot", actions: [{ type: "click", target: { selector: "#go" } }] });
-    const px = readPng(r.task.observation.data).at(350, 400).slice(0, 3);
-    assert(px.every((v, k) => Math.abs(v - ink[k]) < 12), `run ${i}: got ${px}, wanted ${ink}`);
+    const png = readPng(r.task.observation.data), dpr = r.task.observation.viewport.dpr;
+    const px = png.at(350 * dpr, 300 * dpr).slice(0, 3);
+    assert(px.every((v, k) => Math.abs(v - ink[k]) < 12), `run ${i}, ${late} frames late: got ${px}, wanted ${ink}`);
   }
 });
 

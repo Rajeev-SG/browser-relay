@@ -707,13 +707,13 @@ export function createAutomation({
       warnings,
     };
   }
-  async function awaitPaint(tabId, sessionId, frames = 2) {
+  async function awaitPaint(tabId, sessionId) {
     // Input acknowledgement precedes paint/compositor scrolling. Wait for a
     // rendered frame on visible tabs; background tabs throttle rAF so flush
     // layout and yield a macrotask instead of stalling 100ms on a dead timer.
     await evaluate(
       tabId,
-      `new Promise(resolve=>{if(document.visibilityState==='hidden'){void document.documentElement?.offsetHeight;setTimeout(resolve,0);return;}const timer=setTimeout(resolve,40);let left=${frames};const tick=()=>{if(left--)return requestAnimationFrame(tick);clearTimeout(timer);resolve();};tick();})`,
+      `new Promise(resolve=>{if(document.visibilityState==='hidden'){void document.documentElement?.offsetHeight;setTimeout(resolve,0);return;}const timer=setTimeout(resolve,40);requestAnimationFrame(()=>requestAnimationFrame(()=>{clearTimeout(timer);resolve();}));})`,
       sessionId,
     );
   }
@@ -817,11 +817,8 @@ export function createAutomation({
       };
     }
     const mode = effectiveMode;
-    // The promise is that a render two animation frames away is in the picture.
-    // Page.captureScreenshot forces one fresh frame itself, so one more is
-    // enough. "both" waits for two, because its text is read before the image.
     if (mode === "screenshot" || mode === "both" || options.awaitPaint === true)
-      await awaitPaint(tabId, undefined, mode === "screenshot" && options.awaitPaint !== true ? 1 : 2);
+      await awaitPaint(tabId);
     if (mode === "screenshot") return screenshot(tabId, options);
     let root;
     if (options.target) root = await resolveNode(tabId, options.target);
