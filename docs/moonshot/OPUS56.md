@@ -228,7 +228,7 @@ Also in live, left alone: direct double click sends one press, scaled iframes ge
 
 ## Open: a rare Chromium crash under rapid navigation
 
-Chromium 153 itself crashed four times while I tested. Each time it was the whole browser, in its main process, with the same stack, and a page load had just been asked for. **Live has not shown it. The cause is not settled, and I cannot say it is unrelated to this work.**
+Chromium 153 itself crashed four times while I tested. Each time it was the whole browser, in its main process, with the same stack. In the two test runs a page load had just been asked for; the loops did not record the step. **Live has not shown it. The cause is not settled, and I cannot say it is unrelated to this work.**
 
 Counts on mac-m5. Each navigation is a page with an iframe, read by the relay and left within about 100 ms, over and over. "This work" was the bug-fix branch on top of this one, not this branch alone.
 
