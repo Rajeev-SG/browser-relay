@@ -1,8 +1,12 @@
 // One HTTP request over a bare socket, for one-shot CLI calls to the relay on
 // this machine. Loading node:http takes ~10 ms, a quarter of a whole CLI call;
-// node:net takes ~1.5 ms. HTTP/1.0 keeps it simple: one request, no chunked
-// reply. Anything else (other hosts, credentials in the URL, https, long-lived
-// clients) stays on node:http or fetch.
+// node:net takes ~1.5 ms. HTTP/1.0 keeps it simple: one request, one reply with
+// a Content-Length, which our relay always sends. Anything else (other hosts,
+// credentials in the URL, https, long-lived clients) stays on node:http or fetch.
+//
+// Known limit: a chunked reply is refused ("fetch failed"), never half read. An
+// HTTP/1.0 request must not get one, so only a local proxy in front of the relay
+// that chunks regardless can hit this. Point the CLI at the relay itself.
 import net from "node:net";
 
 export function isLoopback(target) {
