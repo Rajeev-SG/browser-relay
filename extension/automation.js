@@ -1205,12 +1205,15 @@ export function createAutomation({
         ).catch(() => {});
     }
   }
-  async function frameOffset(tabId, frameId, point) {
+  async function frameOffset(tabId, frameId, point, provesRouting = false) {
     const st = state(tabId);
-    if (!st.frames) await tree(tabId);
+    // The frame may have appeared since the page was last read. Without its
+    // position a click would land on the main page at frame-relative coordinates.
+    if (!st.frames?.some((f) => f.id === frameId)) await tree(tabId);
     let x = 0,
       y = 0,
       frame = st.frames.find((f) => f.id === frameId);
+    if (!frame) fail("stale_ref", "Target frame no longer exists; observe the page again", 409);
     while (frame?.parentId) {
       const parent = st.frames.find((f) => f.id === frame.parentId);
       const owner = await cdp(
@@ -1226,7 +1229,8 @@ export function createAutomation({
       );
       // A scroll can update DOM geometry before Chromium's compositor routes
       // pointer events to an iframe. Otherwise down/up may hit different frames.
-      if (rect.scrolled && !rect.background)
+      // Clicks prove the routing afterwards (pointerReachesFrame) instead.
+      if (rect.scrolled && !rect.background && !provesRouting)
         await awaitPaint(tabId, parent?.sessionId);
       x += rect.x - rect.width / 2 + (rect.clientLeft || 0);
       y += rect.y - rect.height / 2 + (rect.clientTop || 0);
@@ -1353,6 +1357,36 @@ export function createAutomation({
         );
     }
     return { x, y };
+  }
+  // Chromium drops a click aimed at an iframe it cannot route input to yet (one
+  // that has just loaded or moved), without any error. Instead of waiting a
+  // fixed number of frames and hoping, listen inside the frame and move the
+  // pointer until the frame sees it at the target's own position: right frame,
+  // current geometry. Moves are safe to repeat, presses are not. False when no
+  // proof arrived, e.g. because the page swallows pointer events.
+  async function pointerReachesFrame(tabId, node, local, at, signal) {
+    let objectId;
+    try {
+      ({ object: { objectId } } = await cdp(tabId, "DOM.resolveNode", { backendNodeId: node.backendId }, node.sessionId));
+      let reached = false;
+      const seen = cdp(tabId, "Runtime.callFunctionOn", {
+        objectId, awaitPromise: true, returnByValue: true, arguments: [{ value: local.x }, { value: local.y }],
+        functionDeclaration: `function(x,y){const view=this.ownerDocument.defaultView,types=['pointermove','mousemove','pointerover','mouseover'];return new Promise(resolve=>{const done=value=>{for(const t of types)view.removeEventListener(t,on,true);clearTimeout(timer);resolve(value)};const on=event=>{if(event.isTrusted&&Math.abs(event.clientX-x)<2&&Math.abs(event.clientY-y)<2)done(true)};const timer=setTimeout(done,400,false);for(const t of types)view.addEventListener(t,on,true)})}`,
+      }, node.sessionId).then((r) => { reached = r.result?.value === true; }, () => {});
+      for (let i = 0; i < 8 && !reached; i++) {
+        checkCancelled(signal);
+        // A pointer that is already there produces no event, so step off by a
+        // pixel. The reply comes with the next frame, which paces the retries.
+        const moved = cdp(tabId, "Input.dispatchMouseEvent", { type: "mouseMoved", x: at.x + (i % 2), y: at.y }).catch(() => {});
+        await Promise.race([seen, moved.then(() => pause(3, signal)), pause(50, signal)]);
+      }
+      return reached;
+    } catch (error) {
+      if (error.code === "task_cancelled") throw error;
+      return false;
+    } finally {
+      if (objectId) void cdp(tabId, "Runtime.releaseObject", { objectId }, node.sessionId).catch(() => {});
+    }
   }
   async function key(tabId, combo) {
     const aliases = {
@@ -1625,7 +1659,7 @@ export function createAutomation({
             );
           if (type !== "scroll")
             targetOffset = node.frameId
-              ? await frameOffset(tabId, node.frameId, rect)
+              ? await frameOffset(tabId, node.frameId, rect, ["click", "double_click", "check"].includes(type))
               : { x: 0, y: 0 };
           if (
             action.timeoutMs &&
@@ -1878,10 +1912,9 @@ export function createAutomation({
     if (isChildFrame || !pipelined.has(tabId)) {
       // Default: strictly sequential mouseMoved -> mousePressed -> mouseReleased.
       // Pipelined dispatch is opt-in (fastPath) and main-frame only. Child
-      // iframes also need compositor hit-test settlement so Chromium routes the
-      // click into the subframe; without it the faster waits let a click land
-      // before a fresh iframe is hit-testable and it is silently dropped.
-      const settle = isChildFrame;
+      // iframes also need proof that Chromium routes input into the subframe;
+      // without that proof, fall back to waiting for frames around the click.
+      const settle = isChildFrame && !(await pointerReachesFrame(tabId, node, rect, at, signal));
       if (settle) await awaitPaint(tabId);
       const moved = cdp(tabId, "Input.dispatchMouseEvent", { type: "mouseMoved", ...at });
       if (settle) await moved;

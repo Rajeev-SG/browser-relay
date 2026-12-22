@@ -207,3 +207,46 @@ test("scroll has moved the page by the time it returns, also in a hidden tab wit
     assert.equal(await scroll({ direction: "top" }), 0);
   }
 });
+
+test("iframe clicks reach the frame however it just appeared, scrolled or moved", options, async (t) => {
+  const body = "<body style='margin:0'><button id=b style='margin:8px'>In frame</button><script>window.hits=0;b.onclick=e=>{if(e.isTrusted)hits++}</script>";
+  const server = createServer((req, res) => { res.setHeader("Content-Type", "text/html"); res.end(req.url.startsWith("/frame") ? body : "<body style='margin:0;height:6000px'><div id=slot></div><script>window.strays=0;addEventListener('click',()=>strays++)</script>"); });
+  await new Promise((r) => server.listen(0, r));
+  t.after(() => { server.closeAllConnections(); server.close(); });
+  const { port } = server.address();
+  const env = await setupBrowser({ nativeVisibility: true });
+  t.after(env.close);
+  const { page, request, tab } = env, tabId = tab.id;
+  await page.bringToFront();
+  await page.goto(`http://127.0.0.1:${port}/`);
+  for (const host of ["127.0.0.1", "localhost"]) {
+    for (let i = 0; i < 12; i++) {
+      const src = `http://${host}:${port}/frame?${host}${i}`;
+      // Read first, then add the frame: the relay's frame list is now stale.
+      const before = await request("POST", "/api/observe", { tabId });
+      await page.evaluate((url) => new Promise((done) => { slot.innerHTML = ""; const f = document.createElement("iframe"); f.width = 300; f.height = 80; f.src = url; f.onload = done; slot.append(f); }), src);
+      const frame = page.frames().find((f) => f.url() === src);
+      const known = new Set(before.frames.map((f) => f.id));
+      let frameId;
+      if (host === "127.0.0.1" && i % 2) frameId = (await (await env.context.newCDPSession(page)).send("Page.getFrameTree")).frameTree.childFrames.find((c) => !known.has(c.frame.id)).frame.id;
+      else frameId = (await request("POST", "/api/observe", { tabId })).frames.find((f) => f.url === src).id;
+      // Move it, or push it off screen, right before the click.
+      await page.evaluate((n) => { slot.style.marginTop = `${[0, 40, 2500][n % 3]}px`; scrollTo(0, 0); }, i);
+      await request("POST", "/api/actions", { tabId, observe: "none", actions: [{ type: "click", target: { selector: "#b", frameId } }] });
+      assert.equal(await frame.evaluate(() => hits), 1, `${host} run ${i}`);
+    }
+  }
+  assert.equal(await page.evaluate(() => strays), 0, "no click may land on the main page");
+  // A page that hides pointer events from us still gets exactly one click.
+  const src = `http://127.0.0.1:${port}/frame?quiet`;
+  await page.evaluate((url) => new Promise((done) => { slot.style.marginTop = 0; slot.innerHTML = ""; const f = document.createElement("iframe"); f.width = 300; f.height = 80; f.src = url; f.onload = done; slot.append(f); }), src);
+  const frame = page.frames().find((f) => f.url() === src);
+  await frame.evaluate(() => { for (const type of ["pointermove", "mousemove", "pointerover", "mouseover"]) addEventListener(type, (e) => e.stopImmediatePropagation(), true); });
+  const frameId = (await request("POST", "/api/observe", { tabId })).frames.find((f) => f.url === src).id;
+  await request("POST", "/api/actions", { tabId, observe: "none", actions: [{ type: "click", target: { selector: "#b", frameId } }] });
+  assert.equal(await frame.evaluate(() => hits), 1);
+  // A frame that has gone is an error, never a click somewhere else.
+  await page.evaluate(() => { slot.innerHTML = ""; });
+  await assert.rejects(request("POST", "/api/actions", { tabId, observe: "none", actions: [{ type: "click", target: { selector: "#b", frameId } }] }));
+  assert.equal(await page.evaluate(() => strays), 0);
+});

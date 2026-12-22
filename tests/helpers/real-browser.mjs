@@ -134,7 +134,9 @@ export async function setupBrowser({
       args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`],
     });
     const page = context.pages()[0] || (await context.newPage());
-    await page.goto(fixtureUrl);
+    // On first start the extension opens its options page, which can take over
+    // this tab in the middle of the navigation.
+    await page.goto(fixtureUrl).catch(() => page.goto(fixtureUrl));
     const worker =
       context.serviceWorkers()[0] ||
       (await context.waitForEvent("serviceworker"));

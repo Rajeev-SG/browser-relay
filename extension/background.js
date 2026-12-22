@@ -1537,7 +1537,8 @@ async function apiKey(body) {
 async function apiScroll(body) {
   const tabId = await resolveRemoteTabId(body.tabId)
   const direction = body.direction || 'down'
-  const amount = body.amount || 800
+  const amount = Number(body.amount || 800)
+  if (!Number.isFinite(amount)) return apiError('validation_error', 'amount must be a number').body
   const js = direction === 'bottom'
     ? 'window.scrollTo({ top: document.body.scrollHeight, behavior: "instant" })'
     : direction === 'top'

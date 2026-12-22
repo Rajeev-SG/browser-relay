@@ -1185,7 +1185,8 @@ async function handleScroll(req, res) {
   const body = await readBody(req);
   const sessionId = resolveTab(body.tabId);
   const direction = body.direction || "down";
-  const amount = body.amount || 800;
+  const amount = Number(body.amount || 800);
+  if (!Number.isFinite(amount)) return validationError(res, "amount must be a number", "amount");
   const js = direction === "bottom"
     ? "window.scrollTo({ top: document.body.scrollHeight, behavior: 'instant' })"
     : direction === "top"
