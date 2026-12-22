@@ -81,7 +81,31 @@ async function site(t) {
   return `http://127.0.0.1:${server.address().port}`;
 }
 
-test("navigate returns once the page has settled, and never before", options, async (t) => {
+test("navigate gives the page its full settle time by default: late renders, fetches and redirects are done", options, async (t) => {
+  const hydrate = (ms) => `<title>Shell</title><button id=act onclick="hit='wrong'">Go</button><script>addEventListener('load',()=>setTimeout(()=>{document.title='Ready';act.outerHTML='<button id=act onclick="hit=\\'right\\'">Go</button>'},${ms}))</script>`;
+  const pages = {
+    "/render?150": hydrate(150), "/render?250": hydrate(250), "/done": "<title>Done</title>", "/data": "late data",
+    "/redirect": "<title>Start</title><script>addEventListener('load',()=>setTimeout(()=>location.replace('/done'),150))</script>",
+    "/fetch": "<title>Shell</title><script>addEventListener('load',()=>setTimeout(()=>fetch('/data').then(r=>r.text()).then(x=>{document.title=x}),150))</script>",
+  };
+  const server = createServer((req, res) => { res.setHeader("Content-Type", "text/html"); res.end(pages[req.url] || "<title>None</title>"); });
+  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  t.after(() => { server.closeAllConnections(); server.close(); });
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const env = await setupBrowser();
+  t.after(env.close);
+  const { page, request, tab: { id: tabId } } = env;
+  for (const [path, title, end = path] of [["/render?150", "Ready"], ["/render?250", "Ready"], ["/redirect", "Done", "/done"], ["/fetch", "late data"]]) {
+    const at = Date.now(), r = await request("POST", "/api/navigate", { tabId, url: base + path });
+    assert.deepEqual([r.title, r.url], [title, base + end], path);
+    assert(Date.now() - at >= 490);
+    if (!path.startsWith("/render")) continue;
+    await request("POST", "/api/click", { tabId, selector: "#act" });
+    assert.equal(await page.evaluate(() => window.hit), "right", path);
+  }
+});
+
+test("navigate with returnWhenQuiet returns once the page is loaded and silent, and never before", options, async (t) => {
   const base = await site(t);
   // Real hidden tabs: relay-created tabs stay in the background.
   const env = await setupBrowser({ nativeVisibility: true });
@@ -90,7 +114,7 @@ test("navigate returns once the page has settled, and never before", options, as
   await env.page.bringToFront();
   for (const target of [env.tab.id, tabId]) {
     const hidden = target === tabId;
-    const go = async (path) => { const at = Date.now(); const r = await env.request("POST", "/api/navigate", { tabId: target, url: path.startsWith("http") ? path : base + path }); return { ...r, ms: Date.now() - at }; };
+    const go = async (path) => { const at = Date.now(); const r = await env.request("POST", "/api/navigate", { tabId: target, returnWhenQuiet: true, url: path.startsWith("http") ? path : base + path }); return { ...r, ms: Date.now() - at }; };
     const read = async (expression) => (await env.request("POST", "/api/eval", { tabId: target, expression })).result.value;
     const plain = await go("/plain");
     assert.equal(plain.title, "Plain"); assert.equal(plain.url, `${base}/plain`); assert(plain.loaderId);

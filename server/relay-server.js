@@ -10,7 +10,7 @@ import { WebSocketServer, WebSocket } from "ws";
 import { SNAPSHOT_JS } from "./snapshot.js";
 import { buildWaitExpression, buildWaitWatch, normalizeWaitOptions } from "../extension/wait.js";
 import { createCdpBridge } from "./cdp-bridge.js";
-import { createNavigationWatch } from "./navigation.js";
+import { createNavigationWatch, NAV_SETTLE_MS } from "./navigation.js";
 import { FAST_PNG, isAutomationPath, isTaskRequest, PROTOCOL_VERSION } from "../extension/protocol.js";
 let executorInfo = null;
 // True when the connected extension runs code from another release than this
@@ -905,14 +905,20 @@ async function handleNavigate(req, res) {
       throw err;
     }
   }
-  const watch = createNavigationWatch();
-  navigationWatches.set(watch, sessionId);
-  let result, page;
-  try {
+  let result;
+  if (body.returnWhenQuiet === true) {
+    const watch = createNavigationWatch();
+    navigationWatches.set(watch, sessionId);
+    let page;
+    try {
+      result = await sendToExtension("Page.navigate", { url }, sessionId);
+      page = await watch.settled((method, params) => sendToExtension(method, params, sessionId), result);
+    } finally { navigationWatches.delete(watch); }
+    if (page) return jsonResponse(res, 200, { ok: true, url: page.url || url, title: page.title, ...result });
+  } else {
     result = await sendToExtension("Page.navigate", { url }, sessionId);
-    page = await watch.settled((method, params) => sendToExtension(method, params, sessionId), result);
-  } finally { navigationWatches.delete(watch); }
-  if (page) return jsonResponse(res, 200, { ok: true, url: page.url || url, title: page.title, ...result });
+    await new Promise((r) => setTimeout(r, NAV_SETTLE_MS));
+  }
   let title = "", finalUrl = url;
   try {
     const titleResult = await sendToExtension("Runtime.evaluate", { expression: "document.title", returnByValue: true }, sessionId);

@@ -1,11 +1,15 @@
-// Decides when a navigated page has settled, from the page and network events
-// the daemon already receives. `navigate` used to sleep 500 ms after every
-// navigation; now 500 ms is only the ceiling, and it returns earlier when
+// `navigate` gives every page NAV_SETTLE_MS before it reports the title and
+// address. Callers rely on that time: a page can be silent and still have a
+// timer running that will render, fetch or redirect, and nothing outside the
+// page can see it.
+//
+// `returnWhenQuiet: true` gives that up for speed. The time is then only a
+// ceiling, and navigate returns earlier when
 //   - the new document's load event has fired,
 //   - none of its requests is still in flight, and
 //   - neither the network nor the DOM has changed for NAV_QUIET_MS.
-// Anything that cannot be proven (missing events, streams, pages that never go
-// quiet, failed navigations) waits for the ceiling, exactly as before.
+// Anything that cannot be told (missing events, streams, pages that never go
+// quiet, failed navigations) still waits for the ceiling.
 export const NAV_SETTLE_MS = 500;
 export const NAV_QUIET_MS = 100;
 

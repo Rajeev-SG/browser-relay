@@ -348,7 +348,7 @@ curl -X POST http://127.0.0.1:18795/api/click \
 | `/api/console/clear` | POST | Clear captured console entries |
 | `/api/network` | GET | Read captured Network.* request/response/failure entries |
 | `/api/network/clear` | POST | Clear captured network entries |
-| `/api/navigate` | POST | Navigate an attached tab |
+| `/api/navigate` | POST | Navigate an attached tab, then give the page 500 ms before reporting its title and address. `returnWhenQuiet: true` (CLI `--return-when-quiet`) returns sooner, once the page has loaded and has been silent for 100 ms. Use it only when you wait for what you need next: a page that renders, fetches or redirects on a timer looks silent too |
 | `/api/snapshot` | GET | Get annotated text or raw HTML |
 | `/api/wait` | POST | Wait for a CSS selector to attach or become visible |
 | `/api/click` | POST | Click an element by CSS selector |

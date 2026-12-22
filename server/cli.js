@@ -1058,7 +1058,7 @@ async function version() {
 const BOOLEAN_FLAGS = new Set([
   "async", "diff", "cancel", "allowFocus", "includeNodes",
   "base64", "clear", "double", "doubleClick", "fullPage", "json",
-  "raw", "saveAs", "stdin", "submit",
+  "raw", "returnWhenQuiet", "saveAs", "stdin", "submit",
 ]);
 
 const SHORT_FLAGS = {
@@ -1503,7 +1503,7 @@ async function browserApiCommand(cmd, args) {
     case "go":
     case "open": {
       const url = requireValue(flagValue(flags, "url") || positional[0], "url is required");
-      const data = await relayRequest("POST", "/api/navigate", { url, tabId: tabIdFrom(flags), sessionId: flagValue(flags, "session") });
+      const data = await relayRequest("POST", "/api/navigate", { url, tabId: tabIdFrom(flags), sessionId: flagValue(flags, "session"), returnWhenQuiet: flagBool(flags, "return-when-quiet") || undefined });
       ensureOk(data, json);
       if (json) return printData(data, true);
       console.log(`${data.title || "(untitled)"}\n${data.url || url}`);
@@ -1692,7 +1692,8 @@ function apiHelp() {
   debug                        Show relay diagnostics
   console [--tab id]           Print captured console/page errors
   network [--tab id]           Print captured network events
-  navigate <url> [--tab id]    Navigate an attached tab
+  navigate <url> [--tab id]    Navigate an attached tab, then give it 500 ms
+                               (--return-when-quiet: less if it looks idle)
   snapshot [--tab id]          Print annotated page text
   wait <selector>              Wait for a selector (visible by default)
   click <selector>             Click a CSS selector
