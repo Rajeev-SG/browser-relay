@@ -10,6 +10,7 @@ import { WebSocketServer, WebSocket } from "ws";
 import { SNAPSHOT_JS } from "./snapshot.js";
 import { buildWaitExpression, buildWaitWatch, normalizeWaitOptions } from "../extension/wait.js";
 import { createCdpBridge } from "./cdp-bridge.js";
+import { shrinkPng, shrinkShot } from "./png.js";
 import { createNavigationWatch, NAV_SETTLE_MS } from "./navigation.js";
 import { FAST_PNG, isAutomationPath, isTaskRequest, PROTOCOL_VERSION } from "../extension/protocol.js";
 let executorInfo = null;
@@ -1151,6 +1152,10 @@ async function handleScreenshot(req, res) {
   const tabId = body.tabId || url.searchParams.get("tabId") || undefined;
   const fullPage = body.fullPage === true || url.searchParams.get("fullPage") === "true";
   const sessionId = resolveTab(tabId);
+  const capture = async (params) => {
+    const data = await shrinkPng((await sendToExtension("Page.captureScreenshot", { ...FAST_PNG, ...params }, sessionId))?.data || "");
+    return { data, bytes: Buffer.byteLength(data, "base64") };
+  };
   let fallbackError = null;
 
   if (fullPage) {
@@ -1164,26 +1169,19 @@ async function handleScreenshot(req, res) {
       if (Number.isFinite(rawWidth) && Number.isFinite(rawHeight) && rawWidth > 0 && rawHeight > 0) {
         width = Math.ceil(rawWidth);
         height = Math.ceil(rawHeight);
-        const result = await sendToExtension("Page.captureScreenshot", {
-          ...FAST_PNG,
-          captureBeyondViewport: true,
-          clip: { x: 0, y: 0, width, height, scale: 1 },
-        }, sessionId);
-        const data = result?.data || "";
-        return jsonResponse(res, 200, { ok: true, data, format: "png", fullPage: true, strategy: "fullPageClip", width, height, bytes: Buffer.byteLength(data, "base64") });
+        const { data, bytes } = await capture({ captureBeyondViewport: true, clip: { x: 0, y: 0, width, height, scale: 1 } });
+        return jsonResponse(res, 200, { ok: true, data, format: "png", fullPage: true, strategy: "fullPageClip", width, height, bytes });
       }
     } catch (err) {
       fallbackError = err instanceof Error ? err.message : String(err);
     }
 
-    const result = await sendToExtension("Page.captureScreenshot", { ...FAST_PNG, captureBeyondViewport: true }, sessionId);
-    const data = result?.data || "";
-    return jsonResponse(res, 200, { ok: true, data, format: "png", fullPage: true, strategy: "captureBeyondViewport", width, height, bytes: Buffer.byteLength(data, "base64"), fallbackError });
+    const { data, bytes } = await capture({ captureBeyondViewport: true });
+    return jsonResponse(res, 200, { ok: true, data, format: "png", fullPage: true, strategy: "captureBeyondViewport", width, height, bytes, fallbackError });
   }
 
-  const result = await sendToExtension("Page.captureScreenshot", { ...FAST_PNG, captureBeyondViewport: false }, sessionId);
-  const data = result?.data || "";
-  jsonResponse(res, 200, { ok: true, data, format: "png", fullPage: false, strategy: "viewport", bytes: Buffer.byteLength(data, "base64") });
+  const { data, bytes } = await capture({ captureBeyondViewport: false });
+  jsonResponse(res, 200, { ok: true, data, format: "png", fullPage: false, strategy: "viewport", bytes });
 }
 
 async function handleScroll(req, res) {
@@ -1413,7 +1411,7 @@ const server = createServer(async (req, res) => {
         };
         res.once("close", cancel);
         try {
-          const result = await sendToExtension("BrowserRelay.automation", {method:req.method,path:url.pathname + url.search,body});
+          const result = await shrinkShot(await sendToExtension("BrowserRelay.automation", {method:req.method,path:url.pathname + url.search,body}));
           if (!res.destroyed) return jsonResponse(res, result.ok === false ? result.status || 400 : 200, result);
         } catch (error) {
           cancel();
@@ -1560,7 +1558,7 @@ clientWss.on("connection", (ws) => {
         else body.taskId = taskId;
         inflight.set(id, { taskId, sessionId });
       }
-      const result = await sendToExtension("BrowserRelay.automation", { method, path: url.pathname + url.search, body });
+      const result = await shrinkShot(await sendToExtension("BrowserRelay.automation", { method, path: url.pathname + url.search, body }));
       inflight.delete(id);
       if (ws.readyState === WebSocket.OPEN) {
         ws.send(JSON.stringify({ id, ok: result?.ok !== false, status: result?.ok === false ? result.status || 400 : 200, ...(taskId ? { taskId } : {}), result }));

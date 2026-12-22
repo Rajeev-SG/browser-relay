@@ -1,6 +1,8 @@
 export const PROTOCOL_VERSION = 2;
 // Chromium's fast PNG encoder: identical pixels, far less compression time on
 // photographic pages, larger files. Chrome versions without it ignore the flag.
+// Only for replies through the local relay, which packs oversized images again
+// (server/png.js); a remote client gets the image exactly as captured.
 export const FAST_PNG = { format: "png", optimizeForSpeed: true };
 export const isTaskRequest = (method, path) =>
   ["/api/read", "/api/observe"].includes(path) ||

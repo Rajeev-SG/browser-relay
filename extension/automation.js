@@ -1299,7 +1299,7 @@ export function createAutomation({
       clip = { ...clip, scale: 1 };
     }
     const { data } = await cdp(tabId, "Page.captureScreenshot", {
-      ...FAST_PNG,
+      ...(options.slowPng ? { format: "png" } : FAST_PNG),
       captureBeyondViewport: !!clip,
       ...(clip ? { clip } : {}),
     });
@@ -2252,6 +2252,7 @@ export function createAutomation({
                 options.maxLength === undefined
                   ? undefined
                   : Number(options.maxLength),
+              slowPng: transport === "remote",
             });
           } finally {
             signals.delete(tabId);
@@ -2733,6 +2734,7 @@ export function createAutomation({
                   sessionId: body.sessionId,
                   diff: body.diff !== false,
                   maxLength: body.maxLength,
+                  slowPng: transport === "remote",
                 });
           } finally {
             // Successful, failed or cancelled: the page may have changed.

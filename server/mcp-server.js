@@ -15,7 +15,6 @@ import { readFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createTransport } from "./sdk.js";
-import { shrinkPng } from "./png.js";
 import { isAutomationPath, isTaskRequest } from "../extension/protocol.js";
 const callContext=new AsyncLocalStorage(), calls=new Map(), ownedSessions=new Set();
 // Legacy tab tools act for the MCP session too, so a tab it claimed stays usable.
@@ -383,7 +382,7 @@ TOOLS.push(
 );
 const toolMap = new Map(TOOLS.map((t) => [t.name, t]));
 
-async function toolContent(result) {
+function toolContent(result) {
   if(Array.isArray(result?.content)) return result;
   const observation=result?.task?.observation || result;
   const shot=observation?.screenshot || (observation?.data ? observation : null);
@@ -391,7 +390,7 @@ async function toolContent(result) {
     const {data,...metadata}=shot;
     const obs=observation.screenshot ? {...observation,screenshot:metadata} : metadata;
     const value=result.task ? {...result,task:{...result.task,observation:obs}} : obs;
-    return {content:[{type:'image',data:await shrinkPng(data),mimeType:'image/png'},{type:'text',text:JSON.stringify(value)}]};
+    return {content:[{type:'image',data,mimeType:'image/png'},{type:'text',text:JSON.stringify(value)}]};
   }
   return {content:[{type:'text',text:JSON.stringify(result)}]};
 }
@@ -448,7 +447,7 @@ async function handleMessage(msg) {
     const context={controller:new AbortController(),tasks:[],...(toolName==='browser_exec'?{runtimeSession:params?.arguments?.sessionId || 'default'}:{})};calls.set(id,context);
     try {
       const result = await callContext.run(context,()=>tool.handler(params?.arguments || {}));
-      return sendResult(id, await toolContent(result));
+      return sendResult(id, toolContent(result));
     } catch (err) {
       if (context.controller.signal.aborted) {
         const payload={...toolErrorPayload(err),code:'request_cancelled',message:'Request cancelled; completed actions were not undone',retryable:false};

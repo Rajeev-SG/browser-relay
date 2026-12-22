@@ -42,6 +42,51 @@ test("screenshots: fast encoding is lossless on every default route", options, a
   assert.equal(differing(inner(readPng(wholePage.data)), inner(await reference({ ...full, clip: { ...full.clip, height: wholePage.height } }))), 0);
 });
 
+test("a big screenshot stays under a limit that Chromium's slow encoder fits, on every local route", options, async (t) => {
+  const env = await setupBrowser({ viewport: { width: 2560, height: 1600 } });
+  t.after(env.close);
+  const { page, request, tab } = env, tabId = tab.id, cdp = await env.context.newCDPSession(page);
+  const words = Array.from({ length: 13000 }, (_, i) => `word${(i * 7919) % 9973}`).join(" ");
+  const pages = {
+    photo: () => {
+      document.body.style.margin = 0;
+      document.body.innerHTML = '<canvas id="c" width="2560" height="1600" style="display:block"></canvas>';
+      const x = document.getElementById("c").getContext("2d"), im = x.createImageData(2560, 1600), d = im.data;
+      let s = 1; const grain = () => ((s = (Math.imul(s, 1103515245) + 12345) >>> 0) >>> 16) % 7;
+      for (let y = 0, i = 0; y < 1600; y++) for (let X = 0; X < 2560; X++, i += 4) { const n = grain(); d[i] = 128 + 90 * Math.sin(X / 170 + y / 310) + n; d[i + 1] = 120 + 80 * Math.sin(X / 230 - y / 190) + n; d[i + 2] = 110 + 70 * Math.cos(X / 140 + y / 260) + n; d[i + 3] = 255; }
+      x.putImageData(im, 0, 0);
+    },
+    "text on a gradient": (text) => {
+      document.body.style = "margin:0;height:1600px;overflow:hidden;font:11px/1.3 sans-serif;background:linear-gradient(120deg,#036,#fc6 60%,#a3c)";
+      document.body.textContent = text;
+    },
+  };
+  const take = async (params) => (await cdp.send("Page.captureScreenshot", { format: "png", ...params })).data, bytes = (data) => Buffer.byteLength(data, "base64");
+  for (const [name, counted] of [["photo", 1], ["text on a gradient", 4 / 3]]) {
+    await page.evaluate(pages[name], words);
+    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+    // The case that matters: a 5 MB limit, on the file or on its base64, that
+    // only the slow encoder's image fits.
+    const [slow, fast] = [bytes(await take()) * counted, bytes(await take({ optimizeForSpeed: true })) * counted];
+    assert(slow < 5e6 && fast > 5e6, `${name}: slow ${slow}, fast ${fast}`);
+    const references = {};
+    for (const [route, call] of [
+      ["direct", () => request("GET", `/api/screenshot?tabId=${tabId}`)],
+      ["direct full page", () => request("POST", "/api/screenshot", { tabId, fullPage: true })],
+      ["observe", () => request("POST", "/api/observe", { tabId, mode: "screenshot" })],
+      ["actions", async () => (await request("POST", "/api/actions", { tabId, observe: "screenshot", actions: [{ type: "move", x: 5, y: 5 }] })).task.observation],
+    ].slice(name === "photo" ? 0 : 2)) {
+      const shot = await call(), size = bytes(shot.data), got = readPng(shot.data), { width, height } = got;
+      const wanted = (references[height] ||= await take(shot.fullPage ? { captureBeyondViewport: true, clip: { x: 0, y: 0, width, height, scale: 1 } } : {}).then((data) => ({ ...readPng(data), size: bytes(data) })));
+      assert(size < wanted.size * 1.1 && (size * counted < 5e6 || wanted.size * counted >= 5e6), `${name}, ${route}: ${size} bytes, slow encoder ${wanted.size}`);
+      if (shot.bytes !== undefined) assert.equal(shot.bytes, size);
+      let off = 0; // away from the edges, which our activity glow tints
+      for (let y = 200; y < 1200; y += 7) for (let x = 200; x < 2360; x += 11) if (got.at(x, y).join() !== wanted.at(x, y).join()) off++;
+      assert.equal(off, 0, `${name}, ${route}: pixels differ`);
+    }
+  }
+});
+
 test("a screenshot after an action shows a render that lands two or four animation frames later", options, async (t) => {
   const env = await setupBrowser({ nativeVisibility: true });
   t.after(env.close);
