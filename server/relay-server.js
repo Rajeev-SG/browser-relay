@@ -1121,8 +1121,9 @@ async function handleType(req, res) {
   const steps = [];
   if (selector) steps.push({ method: "Runtime.evaluate", gate: true, params: { returnByValue: true, expression: `(function() { var el = document.querySelector(${JSON.stringify(selector)}); if (!el) return false; el.focus(); return true; })()` } });
   if (clear) {
-    const selectAll = { key: "a", code: "KeyA", modifiers: 2 }, erase = { key: "Backspace", code: "Backspace" };
-    steps.push(keyStep("keyDown", selectAll), keyStep("keyUp", selectAll), keyStep("keyDown", erase), keyStep("keyUp", erase));
+    // The named command selects on every platform; Ctrl+A alone does nothing on macOS.
+    const selectAll = { key: "a", code: "KeyA", modifiers: 2 }, erase = { key: "Backspace", code: "Backspace", windowsVirtualKeyCode: 8, nativeVirtualKeyCode: 8 };
+    steps.push(keyStep("keyDown", { ...selectAll, commands: ["selectAll"] }), keyStep("keyUp", selectAll), keyStep("keyDown", erase), keyStep("keyUp", erase));
   }
   steps.push({ method: "Input.insertText", params: { text } });
   if (submit) {

@@ -1470,10 +1470,11 @@ async function apiType(body) {
   }
 
   if (body.clear) {
-    await remoteCdp(tabId, 'Input.dispatchKeyEvent', { type: 'keyDown', key: 'a', code: 'KeyA', modifiers: 2 })
+    await remoteCdp(tabId, 'Input.dispatchKeyEvent', { type: 'keyDown', key: 'a', code: 'KeyA', modifiers: 2, commands: ['selectAll'] })
     await remoteCdp(tabId, 'Input.dispatchKeyEvent', { type: 'keyUp', key: 'a', code: 'KeyA', modifiers: 2 })
-    await remoteCdp(tabId, 'Input.dispatchKeyEvent', { type: 'keyDown', key: 'Backspace', code: 'Backspace' })
-    await remoteCdp(tabId, 'Input.dispatchKeyEvent', { type: 'keyUp', key: 'Backspace', code: 'Backspace' })
+    const erase = { key: 'Backspace', code: 'Backspace', windowsVirtualKeyCode: 8, nativeVirtualKeyCode: 8 }
+    await remoteCdp(tabId, 'Input.dispatchKeyEvent', { type: 'keyDown', ...erase })
+    await remoteCdp(tabId, 'Input.dispatchKeyEvent', { type: 'keyUp', ...erase })
   }
 
   await remoteCdp(tabId, 'Input.insertText', { text })
