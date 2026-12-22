@@ -5,7 +5,7 @@ import { SNAPSHOT_JS } from './snapshot.js'
 import { createAutomation } from './automation.js'
 import { requestSessionId } from './sessions.js'
 import { createSessionGroups } from './session-groups.js'
-import { isAutomationPath, PROTOCOL_VERSION, FEATURES } from './protocol.js'
+import { FAST_PNG, isAutomationPath, PROTOCOL_VERSION, FEATURES } from './protocol.js'
 import { buildWaitExpression, normalizeWaitOptions } from './wait.js'
 import { createRemoteAuthMessageHandler } from './remote-auth.js'
 import { createActivityTracker, createTabActivityRenderer, isUserCdpCommand } from './activity.js'
@@ -1566,17 +1566,17 @@ async function apiScreenshot(body, searchParams) {
       const rw = Number(size?.width), rh = Number(size?.height)
       if (Number.isFinite(rw) && Number.isFinite(rh) && rw > 0 && rh > 0) {
         width = Math.ceil(rw); height = Math.ceil(rh)
-        const r = await remoteCdp(tabId, 'Page.captureScreenshot', { format: 'png', captureBeyondViewport: true, clip: { x: 0, y: 0, width, height, scale: 1 } })
+        const r = await remoteCdp(tabId, 'Page.captureScreenshot', { ...FAST_PNG, captureBeyondViewport: true, clip: { x: 0, y: 0, width, height, scale: 1 } })
         const data = r?.data || ''
         return { ok: true, data, format: 'png', fullPage: true, strategy: 'fullPageClip', width, height, bytes: base64Bytes(data) }
       }
     } catch (err) { fallbackError = err instanceof Error ? err.message : String(err) }
-    const r = await remoteCdp(tabId, 'Page.captureScreenshot', { format: 'png', captureBeyondViewport: true })
+    const r = await remoteCdp(tabId, 'Page.captureScreenshot', { ...FAST_PNG, captureBeyondViewport: true })
     const data = r?.data || ''
     return { ok: true, data, format: 'png', fullPage: true, strategy: 'captureBeyondViewport', width, height, bytes: base64Bytes(data), fallbackError }
   }
 
-  const r = await remoteCdp(tabId, 'Page.captureScreenshot', { format: 'png', captureBeyondViewport: false })
+  const r = await remoteCdp(tabId, 'Page.captureScreenshot', { ...FAST_PNG, captureBeyondViewport: false })
   const data = r?.data || ''
   return { ok: true, data, format: 'png', fullPage: false, strategy: 'viewport', bytes: base64Bytes(data) }
 }

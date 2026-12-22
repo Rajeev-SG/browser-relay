@@ -171,11 +171,14 @@ export async function launchBuild({
     const sdk = await import(`file://${join(buildDir, "server/sdk.js")}?b=${name}-${port}`);
     const request = sdk.createTransport({ url: `http://127.0.0.1:${port}`, remoteDeviceId: "" });
     await waitFor(async () => { const d = await request("GET", "/api/debug"); return d.connected && d.executor; }, 20000, "extension connected");
+    // Chromium ships component extensions; ours is the one that can debug tabs.
+    let worker;
+    for (const w of context.serviceWorkers()) if (await w.evaluate(() => typeof chrome?.debugger?.attach === "function").catch(() => false)) worker = w;
     const page = context.pages().find((p) => !p.url().startsWith("chrome-extension")) || (await context.newPage());
     return {
       name, ref, sha, buildDir, serverDir, port, rttMs, context, page, request, sdk, relay, env,
       chromeVersion: pw.version(),
-      worker: () => context.serviceWorkers()[0],
+      worker: () => worker,
       logDir: join(runDir, "logs"),
       tabFor: (match) => waitFor(async () => (await request("GET", "/api/tabs")).tabs.find((t) => t.url.includes(match)), 10000, `tab ${match}`),
       close,

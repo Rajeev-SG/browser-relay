@@ -1,7 +1,7 @@
 import { createTaskQueue, TaskError, checkCancelled, pause } from "./tasks.js";
 import { observationRecords, textPage } from "./observations.js";
 import { createSessions } from "./sessions.js";
-import { PROTOCOL_VERSION, FEATURES, isAutomationPath, isTaskRequest, urlPatternError, matchesUrlPattern } from "./protocol.js";
+import { FAST_PNG, PROTOCOL_VERSION, FEATURES, isAutomationPath, isTaskRequest, urlPatternError, matchesUrlPattern } from "./protocol.js";
 
 const valueOf = (v) => v?.value;
 const compact = (s, n = 180) =>
@@ -1275,7 +1275,7 @@ export function createAutomation({
       clip = { ...clip, scale: 1 };
     }
     const { data } = await cdp(tabId, "Page.captureScreenshot", {
-      format: "png",
+      ...FAST_PNG,
       captureBeyondViewport: !!clip,
       ...(clip ? { clip } : {}),
     });

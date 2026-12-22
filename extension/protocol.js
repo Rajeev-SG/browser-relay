@@ -1,4 +1,7 @@
 export const PROTOCOL_VERSION = 2;
+// Chromium's fast PNG encoder: identical pixels, far less compression time on
+// photographic pages, larger files. Chrome versions without it ignore the flag.
+export const FAST_PNG = { format: "png", optimizeForSpeed: true };
 export const isTaskRequest = (method, path) =>
   ["/api/read", "/api/observe"].includes(path) ||
   (method === "POST" && ["/api/actions", "/api/evaluate", "/api/tabs/focus", "/api/batch"].includes(path));

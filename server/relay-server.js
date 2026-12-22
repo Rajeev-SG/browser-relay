@@ -10,7 +10,7 @@ import { WebSocketServer, WebSocket } from "ws";
 import { SNAPSHOT_JS } from "./snapshot.js";
 import { buildWaitExpression, normalizeWaitOptions } from "../extension/wait.js";
 import { createCdpBridge } from "./cdp-bridge.js";
-import { isAutomationPath, isTaskRequest, PROTOCOL_VERSION } from "../extension/protocol.js";
+import { FAST_PNG, isAutomationPath, isTaskRequest, PROTOCOL_VERSION } from "../extension/protocol.js";
 let executorInfo = null;
 // True when the connected extension runs code from another release than this
 // relay (older builds don't report `build` at all).
@@ -1137,7 +1137,7 @@ async function handleScreenshot(req, res) {
         width = Math.ceil(rawWidth);
         height = Math.ceil(rawHeight);
         const result = await sendToExtension("Page.captureScreenshot", {
-          format: "png",
+          ...FAST_PNG,
           captureBeyondViewport: true,
           clip: { x: 0, y: 0, width, height, scale: 1 },
         }, sessionId);
@@ -1148,12 +1148,12 @@ async function handleScreenshot(req, res) {
       fallbackError = err instanceof Error ? err.message : String(err);
     }
 
-    const result = await sendToExtension("Page.captureScreenshot", { format: "png", captureBeyondViewport: true }, sessionId);
+    const result = await sendToExtension("Page.captureScreenshot", { ...FAST_PNG, captureBeyondViewport: true }, sessionId);
     const data = result?.data || "";
     return jsonResponse(res, 200, { ok: true, data, format: "png", fullPage: true, strategy: "captureBeyondViewport", width, height, bytes: Buffer.byteLength(data, "base64"), fallbackError });
   }
 
-  const result = await sendToExtension("Page.captureScreenshot", { format: "png", captureBeyondViewport: false }, sessionId);
+  const result = await sendToExtension("Page.captureScreenshot", { ...FAST_PNG, captureBeyondViewport: false }, sessionId);
   const data = result?.data || "";
   jsonResponse(res, 200, { ok: true, data, format: "png", fullPage: false, strategy: "viewport", bytes: Buffer.byteLength(data, "base64") });
 }

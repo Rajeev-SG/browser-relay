@@ -1,0 +1,5 @@
+<!doctype html><html lang="en"><title>Photo page</title><style>body{margin:0;font:15px system-ui}canvas{display:block;width:1440px;height:840px}</style>
+<div id="patch" style="height:60px"></div><p id="nonce" role="status" hidden>start</p><canvas id="c" width="1440" height="840"></canvas>
+<script>const x=c.getContext('2d'),im=x.createImageData(1440,840);let s=7;const rnd=()=>(s=(s*16807)%2147483647)/2147483647;
+for(let i=0;i<1440*840;i++){const X=i%1440,Y=(i/1440)|0,n=rnd()*12;im.data.set([128+90*Math.sin(X/37)+n,128+90*Math.cos(Y/29)+n,128+60*Math.sin((X+Y)/53)+n,255],i*4)}x.putImageData(im,0,0);
+window.fx={};window.reset=(n,ink)=>{nonce.textContent=n;patch.style.background=ink}</script></html>

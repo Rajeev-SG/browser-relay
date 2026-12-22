@@ -35,6 +35,8 @@ export const OPS = [
   { id: "navigate", run: direct("POST", "/api/navigate", (c) => ({ url: `${c.base}/ops-nav.html?a=${c.rep}` })), check: async (c, r) => ({ ok: (await c.page.evaluate(() => document.getElementById("nav-title").textContent)) === `Section ${c.rep}` && r.title === "Section page" && r.url.endsWith(`a=${c.rep}`) }), leaves: true },
   { id: "screenshot", run: direct("GET", "/api/screenshot"), check: shot((r) => r.data) },
   { id: "screenshot_full", run: direct("GET", "/api/screenshot", { fullPage: "true" }), check: shot((r) => r.data) },
+  // photographic content: PNG compression dominates
+  { id: "photo_shot", page: "ops-photo.html", heavy: true, run: direct("GET", "/api/screenshot"), check: shot((r) => r.data) },
   // observation and grouped actions, default options (observe: snapshot)
   { id: "read", run: direct("POST", "/api/read"), check: has((r) => r.snapshot) },
   { id: "observe", run: direct("POST", "/api/observe"), check: has((r) => r.snapshot) },
@@ -74,5 +76,6 @@ export const OPS = [
   { id: "cli_screenshot", cli: (c) => ["screenshot", c.file, "--tab", c.tabId], check: async (c) => shot((r) => r)(c, (await readFile(c.file)).toString("base64")) },
   { id: "mcp_observe", mcp: (c) => ["browser_observe", { tabId: c.tabId }], check: has((r) => r.content[0].text) },
   { id: "mcp_click", mcp: (c) => ["browser_click", { tabId: c.tabId, selector: "#go" }], check: fx("click") },
+  { id: "mcp_photo", page: "ops-photo.html", heavy: true, mcp: (c) => ["browser_screenshot", { tabId: c.tabId }], check: async (c, r) => shot((x) => x)(c, r.content.find((x) => x.type === "image").data) },
   { id: "mcp_screenshot", mcp: (c) => ["browser_screenshot", { tabId: c.tabId }], check: async (c, r) => shot((x) => x)(c, (r.content.find((x) => x.type === "image") || { data: JSON.parse(r.content[0].text).data }).data) },
 ];
