@@ -39,3 +39,20 @@ test("screenshots: fast encoding is lossless on every default route", options, a
   assert.equal(readPng(wholePage.data).height, wholePage.height);
   assert.equal(differing(inner(readPng(wholePage.data)), inner(await reference({ ...full, clip: { ...full.clip, height: wholePage.height } }))), 0);
 });
+
+test("a screenshot after an action shows a render that lands two animation frames later", options, async (t) => {
+  const env = await setupBrowser();
+  t.after(env.close);
+  const { page, request, tab } = env;
+  await page.evaluate(() => {
+    document.body.innerHTML = '<button id="go">Go</button><div id="box" style="margin:100px;width:500px;height:500px"></div>';
+    document.getElementById("go").onclick = () => { const ink = window.ink; requestAnimationFrame(() => requestAnimationFrame(() => { document.getElementById("box").style.background = ink; })); };
+  });
+  for (let i = 0; i < 15; i++) {
+    const ink = [20 + (i * 41) % 200, 20 + (i * 67) % 200, 20 + (i * 97) % 200];
+    await page.evaluate((c) => { window.ink = `rgb(${c})`; }, ink);
+    const r = await request("POST", "/api/actions", { tabId: tab.id, observe: "screenshot", actions: [{ type: "click", target: { selector: "#go" } }] });
+    const px = readPng(r.task.observation.data).at(350, 400).slice(0, 3);
+    assert(px.every((v, k) => Math.abs(v - ink[k]) < 12), `run ${i}: got ${px}, wanted ${ink}`);
+  }
+});
