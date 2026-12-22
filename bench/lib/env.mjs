@@ -202,6 +202,8 @@ export async function setupBenchEnv({
       ...process.env,
       BROWSER_RELAY_PORT: String(relayPort),
       BROWSER_RELAY_HOST: "127.0.0.1",
+      // Without this the bench daemon appends to the user's live relay log.
+      BROWSER_RELAY_LOG_DIR: join(runDir, "logs"),
     },
     stdio: ["ignore", "pipe", "pipe"],
   });
