@@ -36,6 +36,8 @@ export const FEATURES = [
   "ws-rpc",
   // /api/actions honours expectUrl (a page precondition checked before any step).
   "expect-url",
+  // Several CDP commands for one tab, run in order from a single message.
+  "cdp-sequence",
 ];
 export const isAutomationPath = (path) =>
   [

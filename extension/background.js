@@ -713,6 +713,25 @@ async function handleForwardCdpCommand(msg) {
   if (method === 'BrowserRelay.download') return await startBrowserDownload(params)
   if (method === 'BrowserRelay.searchDownloads') return await searchBrowserDownloads(params)
 
+  // Several commands for one tab in one message. Steps run strictly in order,
+  // each through this same function, so lease checks, idle wake-up and activity
+  // are exactly those of separate messages. `sent` dispatches a step without
+  // waiting for its reply before the next; `gate` stops the list unless the
+  // step's evaluation returned something truthy.
+  if (method === 'BrowserRelay.sequence') {
+    const tab = sessionId ? tabs.get(getTabBySessionId(sessionId)?.tabId) : null
+    if (tab?.idle) await wakeTab(getTabBySessionId(sessionId).tabId)
+    const results = []
+    for (const step of params.steps) {
+      const run = handleForwardCdpCommand({ params: { method: step.method, params: step.params, sessionId, leaseSessionId } })
+      if (step.sent) { run.catch(() => {}); results.push(run); continue }
+      const result = await run
+      results.push(result)
+      if (step.gate && !result?.result?.value) break
+    }
+    return { results: await Promise.all(results) }
+  }
+
   // Browser metadata is independent of any tab lease. Do not evaluate page JS
   // in an arbitrary tab just to let a CDP client negotiate its connection.
   if (method === 'Browser.getVersion') return {

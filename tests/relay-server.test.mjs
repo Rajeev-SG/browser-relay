@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { runInNewContext } from 'node:vm';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import net from 'node:net';
@@ -235,24 +236,22 @@ test('full-page screenshot uses layout metrics clip and returns capture metadata
   assert.equal(capture.params.captureBeyondViewport, true);
 });
 
+// Runs the relay's real page script against a page with one button.
+function fakePage({ visibilityState }) {
+  const page = { clicks: 0 };
+  const element = {
+    innerText: 'Refresh approvals', scrollIntoView() {}, click() { page.clicks += 1; },
+    getBoundingClientRect: () => ({ left: 100, top: 70, width: 40, height: 20 }),
+  };
+  const document = { visibilityState, querySelector: (css) => (css === '[data-testid="refresh-approvals"]' ? element : null) };
+  page.answer = (cmd) => (cmd.method === 'Runtime.evaluate' ? { result: { value: runInNewContext(cmd.params.expression, { document }) } } : {});
+  return page;
+}
+
 test('click uses a DOM fallback for a hidden tab instead of reporting a false mouse success', async (t) => {
   const relay = await startRelay(t);
-  let domClicked = false;
-  const extension = await connectFakeExtension(t, relay.port, (cmd) => {
-    if (cmd.method !== 'Runtime.evaluate') return {};
-    const expression = cmd.params.expression;
-    if (expression === 'document.visibilityState') {
-      return { result: { value: 'hidden' } };
-    }
-    if (expression.includes('getBoundingClientRect')) {
-      return { result: { value: JSON.stringify({ found: true, x: 120, y: 80, text: 'Refresh approvals' }) } };
-    }
-    if (expression.includes('el.click()')) {
-      domClicked = true;
-      return { result: { value: true } };
-    }
-    return { result: { value: null } };
-  });
+  const button = fakePage({ visibilityState: 'hidden' });
+  const extension = await connectFakeExtension(t, relay.port, button.answer);
 
   extension.announceTab({ sessionId: 'session-1', tabId: 't_AAAAAAAAAA', targetId: 'target-1' });
   await waitFor(async () => (await fetchJson(relay.port, '/api/tabs')).body.tabs?.length === 1);
@@ -267,23 +266,15 @@ test('click uses a DOM fallback for a hidden tab instead of reporting a false mo
   assert.equal(body.ok, true);
   assert.equal(body.clicked, true);
   assert.equal(body.strategy, 'dom');
-  assert.equal(domClicked, true);
+  assert.equal(button.clicks, 1);
+  assert.equal(body.elementText, 'Refresh approvals');
   assert.equal(extension.commands.some((cmd) => cmd.method === 'Input.dispatchMouseEvent'), false);
 });
 
 test('click keeps trusted CDP mouse events for a visible tab', async (t) => {
   const relay = await startRelay(t);
-  const extension = await connectFakeExtension(t, relay.port, (cmd) => {
-    if (cmd.method !== 'Runtime.evaluate') return {};
-    const expression = cmd.params.expression;
-    if (expression === 'document.visibilityState') {
-      return { result: { value: 'visible' } };
-    }
-    if (expression.includes('getBoundingClientRect')) {
-      return { result: { value: JSON.stringify({ found: true, x: 120, y: 80, text: 'Refresh approvals' }) } };
-    }
-    return { result: { value: null } };
-  });
+  const button = fakePage({ visibilityState: 'visible' });
+  const extension = await connectFakeExtension(t, relay.port, button.answer);
 
   extension.announceTab({ sessionId: 'session-1', tabId: 't_AAAAAAAAAA', targetId: 'target-1' });
   await waitFor(async () => (await fetchJson(relay.port, '/api/tabs')).body.tabs?.length === 1);
@@ -300,6 +291,7 @@ test('click keeps trusted CDP mouse events for a visible tab', async (t) => {
     extension.commands.filter((cmd) => cmd.method === 'Input.dispatchMouseEvent').map((cmd) => cmd.params.type),
     ['mouseMoved', 'mousePressed', 'mouseReleased'],
   );
+  assert.equal(button.clicks, 0);
 });
 
 test('wait polls until a CSS selector becomes visible', async (t) => {

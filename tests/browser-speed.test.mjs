@@ -149,3 +149,44 @@ test("direct wait reports a DOM change at once and still catches everything poll
     await assert.rejects(wait({ selector: "[[" }), (e) => e.code === "invalid_selector");
   }
 });
+
+test("direct commands in one trip keep event order, trust, leases and not-found answers", options, async (t) => {
+  const env = await setupBrowser();
+  t.after(env.close);
+  const { page, request, tab } = env, tabId = tab.id;
+  assert((await request("GET", "/api/capabilities")).features.includes("cdp-sequence"));
+  await page.evaluate(() => {
+    document.documentElement.style.scrollBehavior = "smooth";
+    document.body.innerHTML = '<input id="a" value="old"><div style="height:3000px"></div><button id="b">Far button</button><div style="height:3000px"></div>';
+    window.log = [];
+    for (const type of ["mousemove", "mousedown", "mouseup", "click", "keydown", "keyup", "input"])
+      addEventListener(type, (e) => log.push([type, e.isTrusted, e.key || e.target.id]), true);
+  });
+  const events = () => page.evaluate(() => log.splice(0));
+  // The page scrolls smoothly, so clicking where the button was heading, or
+  // before it arrived, would miss it.
+  const click = await request("POST", "/api/click", { tabId, selector: "#b" });
+  assert.deepEqual([click.strategy, click.elementText], ["mouse", "Far button"]);
+  const seen = await events();
+  assert.deepEqual(seen.map(([type]) => type), ["mousemove", "mousedown", "mouseup", "click"]);
+  assert(seen.every(([, trusted, id]) => trusted && id === "b"));
+  await request("POST", "/api/type", { tabId, selector: "#a", text: "hi", submit: true });
+  assert.deepEqual((await events()).map(([type, , key]) => (type === "input" ? type : `${type} ${key}`)), ["input", "keydown Enter", "keyup Enter"]);
+  assert.match(await page.inputValue("#a"), /hi/);
+  // A missing field must stop the list before any key reaches the page.
+  const missing = await request("POST", "/api/type", { tabId, selector: "#nope", text: "leak", submit: true }).catch((e) => e.payload);
+  assert.equal(missing.code, "element_not_found");
+  assert.equal((await request("POST", "/api/click", { tabId, selector: "#nope" }).catch((e) => e.payload)).code, "element_not_found");
+  assert.deepEqual(await events(), []);
+  // Another session's lease blocks every step; the owner still gets through.
+  await request("POST", "/api/tabs/claim", { tabId, sessionId: "owner" });
+  for (const [path, body] of [["/api/click", { selector: "#b" }], ["/api/type", { selector: "#a", text: "x" }], ["/api/type", { text: "x" }], ["/api/key", { key: "x" }]])
+    await assert.rejects(request("POST", path, { tabId, sessionId: "intruder", ...body }), (e) => e.code === "tab_claimed", path);
+  assert.deepEqual(await events(), []);
+  await request("POST", "/api/key", { tabId, sessionId: "owner", key: "x" });
+  assert.deepEqual((await events()).filter(([type]) => type.startsWith("key")).map(([type, , key]) => [type, key]), [["keydown", "x"], ["keyup", "x"]]);
+  await request("POST", "/api/sessions", { sessionId: "owner", action: "stop" });
+  const text = await request("GET", `/api/snapshot?tabId=${tabId}`), html = await request("GET", `/api/snapshot?tabId=${tabId}&format=html&maxLength=40`);
+  assert.match(text.snapshot, /Far button/); assert.equal(text.url, page.url()); assert.equal(typeof text.title, "string"); assert.equal(text.truncated, false);
+  assert.deepEqual([html.html.length, html.truncated, html.url], [40, true, page.url()]);
+});

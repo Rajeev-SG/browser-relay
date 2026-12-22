@@ -221,6 +221,21 @@ function sendToExtension(method, params, sessionId) {
   });
 }
 
+// Ordered commands for one tab. One round trip when the extension can run the
+// list itself, otherwise one awaited command after another as before.
+async function sendSequence(steps, sessionId) {
+  if (executorInfo?.features.includes("cdp-sequence"))
+    return (await sendToExtension("BrowserRelay.sequence", { steps }, sessionId))?.results || [];
+  const results = [];
+  for (const step of steps) {
+    const result = await sendToExtension(step.method, step.params, sessionId);
+    results.push(result);
+    if (step.gate && !result?.result?.value) break;
+  }
+  return results;
+}
+const keyStep = (type, params) => ({ method: "Input.dispatchKeyEvent", params: { type, ...params } });
+
 // ---------------------------------------------------------------------------
 // Resolve target
 // ---------------------------------------------------------------------------
@@ -754,8 +769,7 @@ async function dispatchKeyPress(sessionId, input) {
     modifiers: input.modifiers,
   };
   const down = input.text ? { ...base, text: input.text, unmodifiedText: input.text } : base;
-  await sendToExtension("Input.dispatchKeyEvent", { type: "keyDown", ...down }, sessionId);
-  await sendToExtension("Input.dispatchKeyEvent", { type: "keyUp", ...base }, sessionId);
+  await sendSequence([keyStep("keyDown", down), keyStep("keyUp", base)], sessionId);
 }
 
 // ---------------------------------------------------------------------------
@@ -928,26 +942,25 @@ async function handleSnapshot(req, res) {
   const maxLength = parseInt(url.searchParams.get("maxLength") || "100000", 10);
   const sessionId = resolveTab(tabId);
 
+  const page = `title: document.title, url: location.href`;
   if (format === "html") {
-    const result = await sendToExtension("Runtime.evaluate", { expression: "document.documentElement.outerHTML", returnByValue: true }, sessionId);
-    let html = result?.result?.value || "";
-    const truncated = html.length > maxLength;
-    if (truncated) html = html.slice(0, maxLength);
-    const titleResult = await sendToExtension("Runtime.evaluate", { expression: "document.title", returnByValue: true }, sessionId);
-    const urlResult = await sendToExtension("Runtime.evaluate", { expression: "location.href", returnByValue: true }, sessionId);
-    return jsonResponse(res, 200, { ok: true, url: urlResult?.result?.value || "", title: titleResult?.result?.value || "", html, truncated });
+    const result = await sendToExtension("Runtime.evaluate", { expression: `({ html: document.documentElement.outerHTML, ${page} })`, returnByValue: true }, sessionId);
+    const { html: whole = "", title = "", url: href = "" } = result?.result?.value || {};
+    const truncated = whole.length > maxLength;
+    return jsonResponse(res, 200, { ok: true, url: href, title, html: truncated ? whole.slice(0, maxLength) : whole, truncated });
   }
 
-  const jsWithMaxLen = `var __maxLength = ${maxLength};\n${SNAPSHOT_JS}`;
-  const result = await sendToExtension("Runtime.evaluate", { expression: jsWithMaxLen, returnByValue: true, awaitPromise: false }, sessionId);
+  const result = await sendToExtension("Runtime.evaluate", {
+    expression: `(() => { var __maxLength = ${maxLength}; const text = ${SNAPSHOT_JS.trim().replace(/;$/, "")}; return { text, ${page} }; })()`,
+    returnByValue: true, awaitPromise: false,
+  }, sessionId);
+  const { text = "", title = "", url: href = "" } = result?.result?.value || {};
   let snapshot = "", truncated = false;
   try {
-    const parsed = JSON.parse(result?.result?.value || "{}");
+    const parsed = JSON.parse(text || "{}");
     snapshot = parsed.snapshot || ""; truncated = parsed.truncated || false;
-  } catch { snapshot = result?.result?.value || ""; }
-  const titleResult = await sendToExtension("Runtime.evaluate", { expression: "document.title", returnByValue: true }, sessionId);
-  const urlResult = await sendToExtension("Runtime.evaluate", { expression: "location.href", returnByValue: true }, sessionId);
-  jsonResponse(res, 200, { ok: true, url: urlResult?.result?.value || "", title: titleResult?.result?.value || "", snapshot, truncated });
+  } catch { snapshot = text; }
+  jsonResponse(res, 200, { ok: true, url: href, title, snapshot, truncated });
 }
 
 async function handleWait(req, res) {
@@ -1058,40 +1071,34 @@ async function handleClick(req, res) {
   await ensureExtension();
   const sessionId = resolveTab(body.tabId);
 
-  const findJs = `(function() { var el = document.querySelector(${JSON.stringify(selector)}); if (!el) return JSON.stringify({ found: false }); var rect = el.getBoundingClientRect(); return JSON.stringify({ found: true, x: rect.left + rect.width / 2, y: rect.top + rect.height / 2, text: (el.innerText || el.textContent || '').trim().slice(0, 100) }); })()`;
-  const findResult = await sendToExtension("Runtime.evaluate", { expression: findJs, returnByValue: true }, sessionId);
-  const elInfo = JSON.parse(findResult?.result?.value || '{\"found\":false}');
-  if (!elInfo.found) return jsonResponse(res, 200, elementNotFound(selector));
-
   const button = body.button || "left";
   const clickCount = body.doubleClick ? 2 : 1;
-
-  await sendToExtension("Runtime.evaluate", { expression: `document.querySelector(${JSON.stringify(selector)})?.scrollIntoView({block:'center'})`, returnByValue: true }, sessionId).catch(() => {});
-
-  const findResult2 = await sendToExtension("Runtime.evaluate", { expression: findJs, returnByValue: true }, sessionId);
-  const elInfo2 = JSON.parse(findResult2?.result?.value || '{\"found\":false}');
-
   // Chrome ignores CDP mouse input for background tabs. A normal DOM click
   // preserves the shared-browser workflow without forcing the tab forward.
   // Foreground tabs still receive trusted mouse events below.
-  const visibilityResult = await sendToExtension("Runtime.evaluate", { expression: "document.visibilityState", returnByValue: true }, sessionId);
-  const visibility = visibilityResult?.result?.value;
-  if (visibility === "hidden" && button === "left" && clickCount === 1) {
-    const domClickJs = `(function() { var el = document.querySelector(${JSON.stringify(selector)}); if (!el) return false; el.click(); return true; })()`;
-    const domClickResult = await sendToExtension("Runtime.evaluate", { expression: domClickJs, returnByValue: true }, sessionId);
-    if (domClickResult?.result?.value) {
-      return jsonResponse(res, 200, { ok: true, clicked: true, strategy: "dom", elementText: elInfo2.text || elInfo.text || "", selector });
-    }
-  }
+  const prepareJs = `(function() {
+    var el = document.querySelector(${JSON.stringify(selector)});
+    if (!el) return { found: false };
+    try { el.scrollIntoView({ block: 'center', behavior: 'instant' }); } catch (e) {}
+    var rect = el.getBoundingClientRect(), text = (el.innerText || el.textContent || '').trim().slice(0, 100);
+    if (${button === "left" && clickCount === 1} && document.visibilityState === 'hidden' && typeof el.click === 'function') { el.click(); return { found: true, clicked: true, text: text }; }
+    return { found: true, x: rect.left + rect.width / 2, y: rect.top + rect.height / 2, text: text };
+  })()`;
+  const prepared = await sendToExtension("Runtime.evaluate", { expression: prepareJs, returnByValue: true }, sessionId);
+  const el = prepared?.result?.value;
+  if (!el?.found) return jsonResponse(res, 200, elementNotFound(selector));
+  if (el.clicked) return jsonResponse(res, 200, { ok: true, clicked: true, strategy: "dom", elementText: el.text, selector });
 
-  const fx = Math.round(elInfo2.found ? elInfo2.x : elInfo.x);
-  const fy = Math.round(elInfo2.found ? elInfo2.y : elInfo.y);
+  // Like /api/actions: the press follows the move at once and flushes it, so the
+  // page still sees move, press, release in order without a frame of waiting.
+  const at = { x: Math.round(el.x), y: Math.round(el.y) };
+  await sendSequence([
+    { method: "Input.dispatchMouseEvent", params: { type: "mouseMoved", ...at }, sent: true },
+    { method: "Input.dispatchMouseEvent", params: { type: "mousePressed", ...at, button, clickCount } },
+    { method: "Input.dispatchMouseEvent", params: { type: "mouseReleased", ...at, button, clickCount } },
+  ], sessionId);
 
-  await sendToExtension("Input.dispatchMouseEvent", { type: "mouseMoved", x: fx, y: fy }, sessionId);
-  await sendToExtension("Input.dispatchMouseEvent", { type: "mousePressed", x: fx, y: fy, button, clickCount }, sessionId);
-  await sendToExtension("Input.dispatchMouseEvent", { type: "mouseReleased", x: fx, y: fy, button, clickCount }, sessionId);
-
-  jsonResponse(res, 200, { ok: true, clicked: true, strategy: "mouse", elementText: elInfo2.text || elInfo.text || "", selector });
+  jsonResponse(res, 200, { ok: true, clicked: true, strategy: "mouse", elementText: el.text, selector });
 }
 
 async function handleType(req, res) {
@@ -1104,26 +1111,19 @@ async function handleType(req, res) {
   const submit = body.submit || false;
   const clear = body.clear || false;
 
-  if (selector) {
-    const focusJs = `(function() { var el = document.querySelector(${JSON.stringify(selector)}); if (!el) return JSON.stringify({ found: false }); el.focus(); return JSON.stringify({ found: true }); })()`;
-    const focusResult = await sendToExtension("Runtime.evaluate", { expression: focusJs, returnByValue: true }, sessionId);
-    const info = JSON.parse(focusResult?.result?.value || '{\"found\":false}');
-    if (!info.found) return jsonResponse(res, 200, elementNotFound(selector));
-  }
-
+  const steps = [];
+  if (selector) steps.push({ method: "Runtime.evaluate", gate: true, params: { returnByValue: true, expression: `(function() { var el = document.querySelector(${JSON.stringify(selector)}); if (!el) return false; el.focus(); return true; })()` } });
   if (clear) {
-    await sendToExtension("Input.dispatchKeyEvent", { type: "keyDown", key: "a", code: "KeyA", modifiers: 2 }, sessionId);
-    await sendToExtension("Input.dispatchKeyEvent", { type: "keyUp", key: "a", code: "KeyA", modifiers: 2 }, sessionId);
-    await sendToExtension("Input.dispatchKeyEvent", { type: "keyDown", key: "Backspace", code: "Backspace" }, sessionId);
-    await sendToExtension("Input.dispatchKeyEvent", { type: "keyUp", key: "Backspace", code: "Backspace" }, sessionId);
+    const selectAll = { key: "a", code: "KeyA", modifiers: 2 }, erase = { key: "Backspace", code: "Backspace" };
+    steps.push(keyStep("keyDown", selectAll), keyStep("keyUp", selectAll), keyStep("keyDown", erase), keyStep("keyUp", erase));
   }
-
-  await sendToExtension("Input.insertText", { text }, sessionId);
-
+  steps.push({ method: "Input.insertText", params: { text } });
   if (submit) {
-    await sendToExtension("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13 }, sessionId);
-    await sendToExtension("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13 }, sessionId);
+    const enter = { key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13 };
+    steps.push(keyStep("keyDown", enter), keyStep("keyUp", enter));
   }
+  const results = await sendSequence(steps, sessionId);
+  if (selector && !results[0]?.result?.value) return jsonResponse(res, 200, elementNotFound(selector));
 
   jsonResponse(res, 200, { ok: true, typed: true });
 }
