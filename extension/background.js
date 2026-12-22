@@ -530,7 +530,8 @@ async function attachTabNow(tabId, opts = {}) {
   const targetInfo = info?.targetInfo
   const targetId = String(targetInfo?.targetId || '').trim()
   if (!targetId) throw new Error('Target.getTargetInfo returned no targetId')
-  await chrome.tabs.get(tabId) // Do not publish an id for a tab closed mid-attach.
+  // Do not publish an id for a tab closed mid-attach, nor a title it has left since.
+  const { title, url } = await chrome.tabs.get(tabId)
 
   const sid = nextSession++
   const sessionId = `br-tab-${sid}`
@@ -547,7 +548,7 @@ async function attachTabNow(tabId, opts = {}) {
     // Best-effort notify the local daemon. Remote (External Control) attaches
     // tabs the same way but has no daemon, so a closed relay must not fail attach.
     try {
-      sendToRelay({ method: 'forwardCDPEvent', params: { method: 'Target.attachedToTarget', params: { sessionId, tabId: publicTabId, targetInfo: { ...targetInfo, attached: true }, waitingForDebugger: false } } })
+      sendToRelay({ method: 'forwardCDPEvent', params: { method: 'Target.attachedToTarget', params: { sessionId, tabId: publicTabId, targetInfo: { ...targetInfo, title: title || targetInfo.title, url: url || targetInfo.url, attached: true }, waitingForDebugger: false } } })
     } catch { /* local relay down — fine for remote mode */ }
   }
 
@@ -961,6 +962,12 @@ chrome.tabs.onReplaced.addListener((addedTabId, removedTabId) => void whenReady(
 }))
 
 chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => void whenReady(async () => {
+  const attached = tabs.get(tabId)
+  if (attached?.targetId && (changeInfo.url !== undefined || changeInfo.title !== undefined)) {
+    // The relay lists tabs from what it was last told, so tell it, idle tabs too.
+    const targetInfo = { targetId: attached.targetId, type: 'page', title: tab.title || '', url: tab.url || '', attached: true, canAccessOpener: false }
+    try { sendToRelay({ method: 'forwardCDPEvent', params: { method: 'Target.targetInfoChanged', params: { targetInfo } } }) } catch { /* relay may be down */ }
+  }
   if (changeInfo.status !== 'complete') return
   if (tabs.has(tabId)) return
   if (!isAttachableUrl(tab.url)) return

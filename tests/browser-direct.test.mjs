@@ -1,10 +1,11 @@
-// The direct commands on a real page: what they say they did
+// The direct commands and the tab list on a real page: what they say they did
 // must be what the page got.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { createServer } from "node:http";
+import WebSocket from "ws";
 import { deriveRouteId } from "../server/remote-protocol.js";
 import { createTransport } from "../server/sdk.js";
 import { setupBrowser, waitFor } from "./helpers/real-browser.mjs";
@@ -96,3 +97,42 @@ for (const executor of ["relay", "remote"]) {
     assert.deepEqual(site.posts, []);
   });
 }
+
+test("the tab list follows the page: navigation, history, title, and a tab at rest", options, async (t) => {
+  const env = await setupBrowser(), site = await formSite(t);
+  t.after(env.close);
+  const { page, request, worker, port, tab: { id: tabId } } = env;
+  const listed = async () => (await request("GET", "/api/tabs")).tabs.map(({ id, title, url }) => [id, title, url]);
+  const becomes = async (title, url) => {
+    const want = JSON.stringify([[tabId, title, url]]);
+    await waitFor(async () => JSON.stringify(await listed()) === want, 3000).catch(() => {});
+    assert.equal(JSON.stringify(await listed()), want);
+  };
+  // A raw CDP client that asked to be told about targets hears of it too.
+  const peer = new WebSocket(`ws://127.0.0.1:${port}/cdp`), heard = [];
+  t.after(() => peer.terminate());
+  peer.on("message", (data) => { const m = JSON.parse(data); if (m.method === "Target.targetInfoChanged") heard.push(m.params.targetInfo); });
+  await new Promise((resolve, reject) => { peer.on("open", resolve); peer.on("error", reject); });
+  peer.send(JSON.stringify({ id: 1, method: "Target.setDiscoverTargets", params: { discover: true } }));
+
+  // By the time navigate answers, the list is right.
+  await request("POST", "/api/navigate", { tabId, url: site.url });
+  assert.deepEqual(await listed(), [[tabId, "Form", site.url]]);
+  await page.evaluate(() => history.pushState({}, "", "/step-2"));
+  await becomes("Form", `${site.url}step-2`);
+  await page.evaluate(() => { document.title = "Step two"; });
+  await becomes("Step two", `${site.url}step-2`);
+  await page.goto(env.fixtureUrl);
+  await becomes(await page.title(), env.fixtureUrl);
+  const list = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
+  assert.deepEqual(list.map(({ id, type, url }) => [id, type, url]), [[heard.at(-1).targetId, "page", env.fixtureUrl]]);
+  assert.deepEqual(heard.at(-1), { ...heard.at(-1), type: "page", url: env.fixtureUrl, title: await page.title(), attached: true });
+
+  // Asleep, the tab has no debugger attached that could report anything.
+  const badge = () => worker.evaluate(async (url) => String(await chrome.action.getBadgeBackgroundColor({ tabId: (await chrome.tabs.query({})).find((x) => x.url === url).id })), page.url());
+  const grey = "107,114,128,255";
+  await worker.evaluate(() => chrome.storage.local.set({ idleDetachSeconds: 1 }));
+  await waitFor(async () => (await badge()) === grey || (await worker.evaluate(() => chrome.alarms.onAlarm.dispatch({ name: "relay-keepalive" })), false));
+  await page.goto(`${site.url}while-asleep`);
+  await becomes("Form", `${site.url}while-asleep`);
+});

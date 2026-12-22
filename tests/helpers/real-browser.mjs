@@ -150,8 +150,7 @@ export async function setupBrowser({
       remoteDeviceId: "",
     });
     const browser = createBrowser({ request, sessionId: "e2e" });
-    // The only controllable tab. Not looked up by address: a tab attached while
-    // still blank keeps that address in the list after navigating.
+    // The only controllable tab.
     const target = await waitFor(async () => (await browser.tabs())[0]);
     return {
       context,
