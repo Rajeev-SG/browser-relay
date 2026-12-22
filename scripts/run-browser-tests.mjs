@@ -13,6 +13,7 @@ const result = spawnSync(
     "tests/browser-blockers.test.mjs",
     "tests/browser-scroll.test.mjs",
     "tests/browser-click-order.test.mjs",
+    "tests/browser-speed.test.mjs",
   ],
   { stdio: "inherit", env: { ...process.env, BROWSER_RELAY_E2E: "1" } },
 );
