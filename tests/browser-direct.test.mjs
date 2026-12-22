@@ -66,4 +66,33 @@ for (const executor of ["relay", "remote"]) {
     assert.equal(await value("#rest"), "rest of the page");
     assert.deepEqual(site.posts, []);
   });
+
+  test(`Enter submits a real form once, by type and by key (${executor})`, options, async (t) => {
+    const env = await setupBrowser(), site = await formSite(t);
+    t.after(env.close);
+    const { page, tab: { id: tabId } } = env;
+    const request = executor === "remote" ? await remoteRequest(t, env) : env.request;
+    const sent = async () => { await waitFor(async () => (await page.title()) === "Sent"); return site.posts.splice(0); };
+    await page.goto(site.url);
+    await request("POST", "/api/type", { tabId, selector: "#q", text: "typed", clear: true, submit: true });
+    assert.deepEqual(await sent(), ["typed"]);
+    await page.goto(site.url);
+    await page.fill("#q", "pressed");
+    await request("POST", "/api/key", { tabId, key: "Enter" });
+    assert.deepEqual(await sent(), ["pressed"]);
+    // In a text area Enter is a new line, and the page sees a normal key press.
+    await page.goto(site.url);
+    await page.fill("#note", "one");
+    await page.evaluate(() => { keys.length = 0; });
+    await request("POST", "/api/key", { tabId, key: "Enter" });
+    assert.equal(await page.inputValue("#note"), "one\n");
+    assert.deepEqual(await page.evaluate(() => keys), [["keydown", "Enter", true], ["keypress", "Enter", true], ["keyup", "Enter", true]]);
+    // A page that handles Enter itself still decides.
+    await page.evaluate(() => { document.querySelector("#q").onkeydown = (e) => e.preventDefault(); });
+    await page.focus("#q");
+    await request("POST", "/api/type", { tabId, selector: "#q", text: "x", submit: true });
+    await request("POST", "/api/key", { tabId, key: "Enter" });
+    assert.equal(await page.title(), "Form");
+    assert.deepEqual(site.posts, []);
+  });
 }

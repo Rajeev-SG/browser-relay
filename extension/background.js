@@ -1481,7 +1481,7 @@ async function apiType(body) {
 
   if (body.submit) {
     const enter = { key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13 }
-    await remoteCdp(tabId, 'Input.dispatchKeyEvent', { type: 'keyDown', ...enter })
+    await remoteCdp(tabId, 'Input.dispatchKeyEvent', { type: 'keyDown', ...enter, text: '\r', unmodifiedText: '\r' })
     await remoteCdp(tabId, 'Input.dispatchKeyEvent', { type: 'keyUp', ...enter })
   }
   return { ok: true, typed: true }

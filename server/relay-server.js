@@ -707,7 +707,11 @@ function keyDefinition(rawKey, modifiers, explicitText) {
   const raw = String(rawKey || "").trim();
   if (!raw) return null;
   const named = NAMED_KEYS[raw.toLowerCase()];
-  if (named) return { ...named, text: explicitText ?? named.text ?? "" };
+  if (named) {
+    // Without its character, Enter reaches the page as a key but submits no form.
+    const text = named.key === "Enter" && !modifiers ? "\r" : named.text;
+    return { ...named, text: explicitText ?? text ?? "" };
+  }
 
   if (raw.length === 1) {
     const upper = raw.toUpperCase();
@@ -1128,7 +1132,7 @@ async function handleType(req, res) {
   steps.push({ method: "Input.insertText", params: { text } });
   if (submit) {
     const enter = { key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13 };
-    steps.push(keyStep("keyDown", enter), keyStep("keyUp", enter));
+    steps.push(keyStep("keyDown", { ...enter, text: "\r", unmodifiedText: "\r" }), keyStep("keyUp", enter));
   }
   const results = await sendSequence(steps, sessionId);
   if (selector && !results[0]?.result?.value) return jsonResponse(res, 200, elementNotFound(selector));
