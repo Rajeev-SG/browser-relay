@@ -1,0 +1,17 @@
+<!doctype html><html lang="en"><title>Ops page</title>
+<style>body{font:15px system-ui;margin:0;padding:0 24px}#patch{height:60px;margin:0 -24px;background:#fff}.tall{height:4000px}iframe{width:420px;height:110px;border:1px solid #889}#menu{display:inline-block;padding:4px 10px;border:1px solid #888}</style>
+<div id="patch"></div><h1>Operations</h1><p id="nonce" role="status">start</p>
+<form id="form"><label>Query <input id="q"></label> <label>Owner <select id="owner"><option value="any">Anyone</option><option value="ana">Ana</option><option value="ben">Ben</option></select></label>
+<label><input type="checkbox" id="flag"> Flagged only</label> <button type="button" id="go">Run query</button> <span id="menu">Menu</span></form>
+<nav aria-label="Sections"><a href="/ops-nav.html?a=1">First section</a> <a href="/ops-nav.html?a=2">Second section</a></nav>
+<div id="late"></div><shadow-box></shadow-box>
+<p><iframe id="same" title="Same site frame" src="{{SELF}}/ops-frame.html"></iframe> <iframe id="cross" title="Other site frame" src="{{OTHER}}/ops-frame.html?x=1"></iframe></p>
+<div class="tall"></div>
+<script>
+const now=()=>performance.timeOrigin+performance.now();window.fx={};const mark=n=>{fx[n]=now()};
+customElements.define('shadow-box',class extends HTMLElement{connectedCallback(){const r=this.attachShadow({mode:'open'});r.innerHTML='<button id="deep" type="button">Deep action</button>';r.querySelector('button').onclick=()=>mark('deep')}});
+go.onclick=()=>mark('click');q.oninput=()=>mark('input');q.onkeydown=e=>{if(e.key==='Enter')mark('enter')};owner.onchange=()=>mark('select');flag.onchange=()=>mark('check');menu.onmouseenter=()=>mark('hover');
+addEventListener('scroll',()=>{fx.scroll??=now()});
+window.reset=(n,ink)=>{window.fx={};nonce.textContent=n;patch.style.background=ink;q.value='old';owner.value='any';flag.checked=false;late.innerHTML='';if(scrollY)scrollTo({top:0,behavior:'instant'});delete window.fx.scroll;document.activeElement?.blur?.()};
+window.appear=ms=>{const at=now()+ms;setTimeout(()=>{late.innerHTML='<b id="ready">ready</b>';mark('late')},ms)};
+</script></html>

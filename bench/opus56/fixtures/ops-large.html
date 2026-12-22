@@ -1,0 +1,4 @@
+<!doctype html><html lang="en"><title>Directory</title><style>body{font:14px system-ui;margin:16px}section{border:1px solid #dde;margin:8px 0;padding:8px}</style>
+<h1>Directory</h1><p id="nonce" role="status">start</p><main id="m"></main>
+<script>let h='';for(let i=1;i<=700;i++)h+=`<section aria-label="Entry ${i}"><h2>Person ${i}</h2><p>Works on project ${i%17} with <em>group ${i%9}</em>.</p><ul><li><a href="/p/${i}">Profile ${i}</a></li><li><a href="mailto:p${i}@example.test">Email ${i}</a></li><li>Desk ${i*3}</li></ul><button type="button" data-i="${i}" aria-label="Select person ${i}">Select</button></section>`;
+m.innerHTML=h;window.fx={};m.onclick=e=>{const b=e.target.closest('button');if(b)fx['p'+b.dataset.i]=performance.timeOrigin+performance.now()};window.reset=(n)=>{window.fx={};nonce.textContent=n;scrollTo(0,0)}</script></html>

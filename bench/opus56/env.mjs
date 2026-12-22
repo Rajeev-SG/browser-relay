@@ -134,6 +134,9 @@ export async function launchBuild({
   Object.assign(env, {
     BROWSER_RELAY_PORT: String(port),
     BROWSER_RELAY_HOST: "127.0.0.1",
+    // The MCP server and SDK read only this one and otherwise default to 18795,
+    // which is somebody's real browser. Never spawn a client without it.
+    BROWSER_RELAY_URL: `http://127.0.0.1:${port}`,
     BROWSER_RELAY_LOG_DIR: join(runDir, "logs"),
   });
   const relay = spawn(process.execPath, [...nodeFlags, join(serverDir, "server/relay-server.js")], { cwd: serverDir, env, stdio: ["ignore", "ignore", "pipe"] });
