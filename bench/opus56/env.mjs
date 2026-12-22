@@ -175,6 +175,7 @@ export async function launchBuild({
     let worker;
     for (const w of context.serviceWorkers()) if (await w.evaluate(() => typeof chrome?.debugger?.attach === "function").catch(() => false)) worker = w;
     const page = context.pages().find((p) => !p.url().startsWith("chrome-extension")) || (await context.newPage());
+    await mkdir(join(runDir, "logs"), { recursive: true });
     return {
       name, ref, sha, buildDir, serverDir, port, rttMs, context, page, request, sdk, relay, env,
       chromeVersion: pw.version(),
