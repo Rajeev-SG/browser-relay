@@ -114,3 +114,38 @@ test("navigate returns once the page has settled, and never before", options, as
     assert.equal(view.title, "View #two");
   }
 });
+
+test("direct wait reports a DOM change at once and still catches everything polling caught", options, async (t) => {
+  const base = await site(t);
+  const env = await setupBrowser({ nativeVisibility: true });
+  t.after(env.close);
+  const { tabId } = await env.request("POST", "/api/tabs/create", { url: `${base}/plain` });
+  await env.page.bringToFront();
+  for (const target of [env.tab.id, tabId]) {
+    const run = (expression) => env.request("POST", "/api/eval", { tabId: target, expression, returnByValue: true });
+    const wait = (body) => env.request("POST", "/api/wait", { tabId: target, timeoutMs: 3000, ...body });
+    await env.request("POST", "/api/navigate", { tabId: target, url: `${base}/plain` });
+    // Appears on our own request, not on a page timer, so hidden tabs are fair.
+    let appeared;
+    const late = wait({ selector: "#late", pollMs: 1000 }).then((r) => ({ ...r, after: Date.now() - appeared }));
+    await new Promise((r) => setTimeout(r, 150));
+    appeared = Date.now();
+    await run("document.body.insertAdjacentHTML('beforeend','<p id=late>here</p>')");
+    const r = await late;
+    assert.equal(r.matched, true); assert.equal(r.matchCount, 1); assert.equal(r.visibleCount, 1);
+    assert(r.after < 200, `noticed ${r.after} ms after the change, with polling every 1000 ms`);
+    // Hidden by a stylesheet; revealed without any DOM change: only polling sees it.
+    await run("document.body.insertAdjacentHTML('beforeend','<style id=s>#css{display:none}</style><p id=css>css</p>')");
+    const css = wait({ selector: "#css" });
+    await new Promise((r) => setTimeout(r, 120));
+    await run("document.getElementById('s').sheet.deleteRule(0)");
+    assert.equal((await css).visibleCount, 1);
+    // The watcher dies with its document; the wait carries on in the next one.
+    const across = wait({ selector: "h1", state: "attached" }), gone = wait({ selector: "#o", state: "attached" });
+    await across;
+    await env.request("POST", "/api/navigate", { tabId: target, url: `${base}/busy` });
+    assert.equal((await gone).matched, true);
+    await assert.rejects(wait({ selector: "#never", timeoutMs: 300 }), (e) => e.code === "wait_timeout");
+    await assert.rejects(wait({ selector: "[[" }), (e) => e.code === "invalid_selector");
+  }
+});

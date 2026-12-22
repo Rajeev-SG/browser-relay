@@ -8,7 +8,7 @@ import { randomUUID } from "node:crypto";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { WebSocketServer, WebSocket } from "ws";
 import { SNAPSHOT_JS } from "./snapshot.js";
-import { buildWaitExpression, normalizeWaitOptions } from "../extension/wait.js";
+import { buildWaitExpression, buildWaitWatch, normalizeWaitOptions } from "../extension/wait.js";
 import { createCdpBridge } from "./cdp-bridge.js";
 import { createNavigationWatch } from "./navigation.js";
 import { FAST_PNG, isAutomationPath, isTaskRequest, PROTOCOL_VERSION } from "../extension/protocol.js";
@@ -964,6 +964,7 @@ async function handleWait(req, res) {
   const expression = buildWaitExpression(options.selector, options.state);
   const startedAt = Date.now();
   let attempts = 0;
+  let watch = null;
 
   while (true) {
     if (!connectedTargets.has(sessionId)) {
@@ -1035,7 +1036,18 @@ async function handleWait(req, res) {
       });
     }
 
-    await new Promise((resolve) => setTimeout(resolve, Math.min(options.pollMs, options.timeoutMs - elapsedMs)));
+    // Between polls the page reports the moment its DOM satisfies the condition.
+    // A watcher lost to a navigation is replaced after the next poll.
+    watch ||= sendToExtension("Runtime.evaluate", {
+      expression: buildWaitWatch(options.selector, options.state, options.timeoutMs - elapsedMs),
+      returnByValue: true, awaitPromise: true,
+    }, sessionId).then((r) => { watch = null; return r?.result?.value === true || new Promise(() => {}); }, () => { watch = null; return new Promise(() => {}); });
+    let timer;
+    await Promise.race([
+      watch,
+      new Promise((resolve) => { timer = setTimeout(resolve, Math.min(options.pollMs, options.timeoutMs - elapsedMs)); }),
+    ]);
+    clearTimeout(timer);
   }
 }
 
