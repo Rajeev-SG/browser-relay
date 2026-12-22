@@ -1,0 +1,9 @@
+<!doctype html><html lang="en"><title>Parts catalogue</title><style>body{font:13px system-ui;margin:16px}table{border-collapse:collapse}td,th{border:1px solid #ccd;padding:3px 7px}#cart{position:sticky;top:0;background:#fff;padding:6px}</style>
+<h1>Parts catalogue</h1><div id="cart" role="status" data-count="0">Nothing reserved</div>
+<table aria-label="Parts"><thead><tr><th>SKU</th><th>Name</th><th>Bin</th><th>Stock</th><th>Price</th><th>Sheet</th><th>Action</th></tr></thead><tbody id="rows"></tbody></table>
+<script>
+const adj=['Steel','Brass','Nylon','Copper','Rubber'],noun=['washer','bracket','gasket','spacer','flange','hinge'];
+let h='';for(let i=1;i<=2500;i++){const n=adj[i%5]+' '+noun[i%6];h+=`<tr><td>SKU-${i}</td><td><span>${n}</span></td><td>${String.fromCharCode(65+i%26)}${i%40}</td><td>${(i*37)%200}</td><td>${((i*131)%9000/100).toFixed(2)}</td><td><a href="/sheet-${i}.html">Sheet ${i}</a></td><td><button type="button" data-sku="${i}" aria-label="Reserve SKU-${i}">Reserve</button></td></tr>`}
+rows.innerHTML=h;const got=[];
+rows.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;got.push(b.dataset.sku);cart.dataset.count=got.length;cart.dataset.skus=got.join(',');cart.textContent='Reserved '+got.map(s=>'SKU-'+s).join(', ')});
+</script></html>

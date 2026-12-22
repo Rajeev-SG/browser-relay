@@ -1,0 +1,9 @@
+<!doctype html><html lang="en"><title>Support ticket</title><style>body{font:15px system-ui;margin:0}#stamp{height:80px;background:#ffffff}main{padding:24px}input{font:inherit;padding:6px;width:320px}</style>
+<div id="stamp"></div><main><h1>Support ticket</h1>
+<form id="f"><label>Subject <input id="subject" value="(no subject)"></label><p><label>Tag <input id="tag"></label></p></form>
+<ul id="tags"></ul><button id="raise" type="button">Raise ticket</button><p id="state" role="status">Draft</p><button id="confirm-btn" type="button" hidden>Confirm</button></main>
+<script>
+f.onsubmit=e=>e.preventDefault();tag.onkeydown=e=>{if(e.key==='Enter')setTimeout(()=>{const li=document.createElement('li');li.className='tag';li.textContent=tag.value;tags.append(li);tag.value=''},60)};
+raise.onclick=()=>{state.textContent='Checking';setTimeout(()=>{document.getElementById("confirm-btn").hidden=false;state.textContent='Ready to confirm'},90)};
+document.getElementById("confirm-btn").onclick=()=>{const c=new URL(location).searchParams.get('ink')||'0,0,0';stamp.style.background=`rgb(${c})`;state.textContent='Raised';state.dataset.raised='1';sessionStorage.setItem('ho-ticket',JSON.stringify({subject:subject.value,tags:[...document.querySelectorAll('.tag')].map(x=>x.textContent)}))};
+</script></html>

@@ -1,0 +1,3 @@
+<!doctype html><title>Reviewer notes</title><style>body{font:14px system-ui;margin:10px}textarea{width:80%;height:50px}</style>
+<label>Reviewer note <textarea id="note"></textarea></label> <button id="save" type="button">Save note</button>
+<script>save.onclick=e=>{if(!e.isTrusted)return;document.body.dataset.note=note.value;save.textContent='Note saved';top.postMessage('done:note','*')}</script>

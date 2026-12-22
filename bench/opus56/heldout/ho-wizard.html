@@ -1,0 +1,9 @@
+<!doctype html><html lang="en"><title>Setup wizard</title><style>body{font:16px system-ui;margin:30px}input,select{font:inherit;padding:6px}</style>
+<h1 id="h"></h1><form id="w" action="/ho-wizard.html"><input type="hidden" name="server" value="40"><input type="hidden" name="step" id="step"><div id="fields"></div><button>Continue</button></form><p id="out" role="status"></p>
+<script>
+const q=new URL(location).searchParams,s=+(q.get('step')||1);
+for(const k of ['team','plan','seats'])if(q.has(k))sessionStorage.setItem('wiz-'+k,q.get(k));
+h.textContent=s<4?`Step ${s} of 3`:'All set';step.value=s+1;
+fields.innerHTML={1:'<label>Team name <input name="team"></label>',2:'<label>Plan <select name="plan"><option value="free">Free</option><option value="pro">Pro</option></select></label>',3:'<label>Seats <input name="seats" type="number"></label>'}[s]||'';
+if(s>=4){w.hidden=true;out.textContent='Created '+sessionStorage.getItem('wiz-team');out.dataset.done='1'}
+</script></html>

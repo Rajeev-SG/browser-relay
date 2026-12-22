@@ -1,0 +1,14 @@
+<!doctype html><html lang="en"><title>Workspace settings</title><style>body{font:15px system-ui;margin:24px}</style>
+<h1>Workspace settings</h1><workspace-panel></workspace-panel><p id="saved" role="status"></p>
+<script>
+customElements.define('setting-row',class extends HTMLElement{connectedCallback(){const r=this.attachShadow({mode:'open'});r.innerHTML=this.getAttribute('kind')==='name'
+?`<style>input{font:inherit;padding:6px}</style><label>Workspace name <input class="ws-name" value="Old name"></label>`
+:`<label>Region <select class="ws-region"><option value="eu">Europe</option><option value="us">United States</option><option value="sg">Singapore</option></select></label>`;}});
+customElements.define('workspace-panel',class extends HTMLElement{connectedCallback(){const r=this.attachShadow({mode:'open'});r.innerHTML=`<style>:host{display:block;padding:12px;border:1px solid #99a}setting-row{display:block;margin:10px 0}[role=switch]{display:inline-block;padding:6px 12px;border:1px solid #556;cursor:pointer}[aria-checked=true]{background:#cfe}</style>
+<setting-row kind="name"></setting-row><setting-row kind="region"></setting-row>
+<div class="ws-digest" role="switch" aria-checked="false" aria-label="Weekly digest" tabindex="0">Weekly digest</div> <button class="ws-save" type="button">Save settings</button>`;
+const sw=r.querySelector('.ws-digest');sw.onclick=()=>sw.setAttribute('aria-checked',String(sw.getAttribute('aria-checked')!=='true'));
+r.querySelector('.ws-save').onclick=()=>{const q=(k,s)=>r.querySelector(`setting-row[kind=${k}]`).shadowRoot.querySelector(s).value;
+const v={name:q('name','input'),region:q('region','select'),digest:sw.getAttribute('aria-checked')==='true'};
+setTimeout(()=>{sessionStorage.setItem('ho-settings',JSON.stringify(v));const s=document.getElementById('saved');s.textContent='Saved '+v.name;s.dataset.saved='1'},35)}}});
+</script></html>

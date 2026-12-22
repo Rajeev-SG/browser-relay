@@ -1,0 +1,11 @@
+<!doctype html><html lang="en"><title>Release approvals</title>
+<style>body{font:15px system-ui;margin:24px;max-width:900px}iframe{width:100%;height:190px;border:1px solid #889}.gap{height:1500px;background:linear-gradient(#fff,#eef)}</style>
+<h1>Release approvals</h1><p id="summary" role="status">0 of 3 done</p>
+<h2>Change record</h2><iframe id="outer" title="Change record" src="{{SELF}}/ho-approval-outer.html"></iframe>
+<h2>Notes</h2><iframe id="notes" title="Reviewer notes" src="{{OTHER}}/ho-approval-notes.html"></iframe>
+<div class="gap"></div>
+<h2>Sign-off</h2><iframe id="sign" title="Sign-off" src="{{OTHER}}/ho-approval-sign.html"></iframe>
+<script>
+const done=new Set();
+addEventListener('message',e=>{if(typeof e.data==='string'&&e.data.startsWith('done:')){done.add(e.data.slice(5));document.getElementById('summary').textContent=done.size+' of 3 done';document.body.dataset.done=[...done].sort().join(',');}});
+</script></html>

@@ -1,0 +1,8 @@
+<!doctype html><html lang="en"><title>Triage inbox</title><style>body{font:14px system-ui;margin:18px}li{padding:14px;border-bottom:1px solid #dde;list-style:none}header{position:sticky;top:0;background:#fff}</style>
+<header><h1>Triage inbox</h1><label>Filter messages <input id="filter"></label> <span id="count" role="status"></span></header><ul id="list"></ul>
+<script>
+const who=['Mina','Theo','Priya','Oskar','Lena'],what=['Invoice query','Access request','Broken link','Renewal','Feedback'];
+const items=Array.from({length:60},(_,i)=>({id:i+1,t:`${what[i%5]} from ${who[(i*3)%5]} (${i+1})`}));const archived=new Set();
+function draw(){const f=filter.value.toLowerCase();const v=items.filter(x=>!archived.has(x.id)&&x.t.toLowerCase().includes(f));list.innerHTML=v.map(x=>`<li id="m${x.id}">${x.t} <button type="button" data-id="${x.id}" aria-label="Archive message ${x.id}">Archive</button></li>`).join('');count.textContent=v.length+' shown';count.dataset.shown=v.length}
+filter.oninput=draw;list.onclick=e=>{const b=e.target.closest('button');if(b){archived.add(+b.dataset.id);document.body.dataset.archived=[...archived].join(',');draw()}};draw();
+</script></html>

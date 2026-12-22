@@ -1,0 +1,3 @@
+<!doctype html><title>Sign-off</title><style>body{font:14px system-ui;margin:10px}</style>
+<label><input id="agree" type="checkbox"> I have reviewed the change</label> <button id="sign" type="button">Sign off</button>
+<script>sign.onclick=e=>{if(!e.isTrusted||!agree.checked)return;document.body.dataset.signed='1';sign.textContent='Signed';top.postMessage('done:sign','*')}</script>

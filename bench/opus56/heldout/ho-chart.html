@@ -1,0 +1,5 @@
+<!doctype html><html lang="en"><title>Spend chart</title><style>body{margin:0;font:15px system-ui}canvas{display:block}</style>
+<canvas id="c" width="800" height="300"></canvas><button id="stack" type="button">Stacked view</button><p id="mode" role="status">Grouped</p>
+<script>const x=c.getContext('2d'),ink=new URL(location).searchParams.get('ink')||'10,20,30';
+function draw(col){x.fillStyle=col;x.fillRect(0,0,800,300)}draw('#dddddd');
+stack.onclick=()=>{mode.textContent='Stacked';requestAnimationFrame(()=>draw(`rgb(${ink})`))}</script></html>

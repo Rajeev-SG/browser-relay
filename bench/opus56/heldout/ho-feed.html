@@ -1,0 +1,5 @@
+<!doctype html><html lang="en"><title>Activity feed</title><style>body{font:15px system-ui;margin:20px}article{height:180px;margin:12px 0;padding:16px;border:1px solid #cdd}</style>
+<h1>Activity feed</h1><main id="feed"></main><div id="end" style="height:20px"></div>
+<script>let n=0;function more(){for(let i=0;i<8;i++){n++;const a=document.createElement('article');a.innerHTML=`<h2>Event ${n}</h2><p>Deploy ${n*7} finished</p><button type="button" aria-label="Star event ${n}">Star</button>`;feed.append(a)}}
+more();new IntersectionObserver(es=>{if(es.some(e=>e.isIntersecting)&&n<80)more()},{rootMargin:'300px'}).observe(end);
+feed.onclick=e=>{const b=e.target.closest('button');if(b){b.textContent='Starred';document.body.dataset.starred=b.getAttribute('aria-label')}}</script></html>
