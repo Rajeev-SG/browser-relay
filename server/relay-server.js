@@ -1187,10 +1187,10 @@ async function handleScroll(req, res) {
   const direction = body.direction || "down";
   const amount = body.amount || 800;
   const js = direction === "bottom"
-    ? "window.scrollTo(0, document.body.scrollHeight)"
+    ? "window.scrollTo({ top: document.body.scrollHeight, behavior: 'instant' })"
     : direction === "top"
-    ? "window.scrollTo(0, 0)"
-    : `window.scrollBy(0, ${direction === "down" ? amount : -amount})`;
+    ? "window.scrollTo({ top: 0, behavior: 'instant' })"
+    : `window.scrollBy({ top: ${direction === "down" ? amount : -amount}, behavior: 'instant' })`;
   await sendToExtension("Runtime.evaluate", { expression: js, returnByValue: true }, sessionId);
   jsonResponse(res, 200, { ok: true, scrolled: true, direction });
 }

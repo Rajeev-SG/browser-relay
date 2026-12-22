@@ -190,3 +190,20 @@ test("direct commands in one trip keep event order, trust, leases and not-found 
   assert.match(text.snapshot, /Far button/); assert.equal(text.url, page.url()); assert.equal(typeof text.title, "string"); assert.equal(text.truncated, false);
   assert.deepEqual([html.html.length, html.truncated, html.url], [40, true, page.url()]);
 });
+
+test("scroll has moved the page by the time it returns, also in a hidden tab with smooth scrolling", options, async (t) => {
+  const base = await site(t);
+  const env = await setupBrowser({ nativeVisibility: true });
+  t.after(env.close);
+  const { tabId } = await env.request("POST", "/api/tabs/create", { url: `${base}/plain` });
+  await env.page.bringToFront();
+  for (const target of [tabId, env.tab.id]) {
+    const read = async (expression) => (await env.request("POST", "/api/eval", { tabId: target, expression })).result.value;
+    await read("document.documentElement.style.scrollBehavior='smooth';document.body.innerHTML='<div style=\"height:5000px\"></div>';0");
+    const scroll = async (body) => { await env.request("POST", "/api/scroll", { tabId: target, ...body }); return read("scrollY"); };
+    assert.equal(await scroll({ direction: "down", amount: 700 }), 700);
+    assert.equal(await scroll({ direction: "up", amount: 200 }), 500);
+    assert.equal(await scroll({ direction: "bottom" }), await read("document.scrollingElement.scrollHeight-innerHeight"));
+    assert.equal(await scroll({ direction: "top" }), 0);
+  }
+});
