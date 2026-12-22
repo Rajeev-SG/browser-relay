@@ -271,9 +271,11 @@ The skipped unit tests are the browser tests, which run separately. Every Node 2
 
 `tests/runtime.test.mjs` "runtime timeout requests cancellation" can miss its 200 ms when the machine is busy. It was not touched here and passes alone. Do not run the browser suite at background priority: the wait for a paint gives up after 40 ms, as on live, and four timing tests then fail.
 
-## One slip
+## Two slips
 
-At 18:48 UTC on 22 December, my MCP bench reached the live relay on port 18795, because the MCP server reads only `BROWSER_RELAY_URL` and I had not set it. The live log shows 36 failed calls, for tab ids that exist only in my test browsers, and 3 session-stop calls. No page was read or touched. The bench now always sets the address and refuses to start against a relay it does not own. Later log checks show nothing more.
+**A live relay reached.** At 18:48 UTC on 22 December, my MCP bench reached the live relay on port 18795, because the MCP server reads only `BROWSER_RELAY_URL` and I had not set it. The live log shows 36 failed calls, for tab ids that exist only in my test browsers, and 3 session-stop calls. No page was read or touched. The bench now always sets the address and refuses to start against a relay it does not own.
+
+**A live log overwritten.** Between 22:29 and 22:40 UTC the same day, my crash loop started its own relays without setting `BROWSER_RELAY_LOG_DIR`, so they wrote about 31,000 lines into the default relay's log on mac-m5 and made it rotate until its older lines were deleted. Everything in `browser-relay.log` before 22:32 is gone, and I found no copy. The nightly metrics had already read it up to 03:30. The three other profiles' logs were not touched and show only routine status checks. No live relay was called. A relay started outside the test runner needs that variable set; the bench and the test suites are not affected.
 
 ## Reproduce
 
