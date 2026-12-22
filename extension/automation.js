@@ -399,8 +399,8 @@ export function createAutomation({
   // the tab was hidden meanwhile.
   async function mainFrameRole(tabId, frameId, role) {
     const all = async () => (await frameAx(tabId, frameId)).nodes;
-    const [visibility, elements] = await evaluate(tabId, "[document.visibilityState,document.getElementsByTagName('*').length]");
-    if (visibility !== "visible" || elements < 400) return all();
+    const elements = await evaluate(tabId, "document.visibilityState==='visible'?document.getElementsByTagName('*').length:0");
+    if (!(elements >= 400)) return all();
     const { result } = await cdp(tabId, "Runtime.evaluate", { expression: "document" });
     let timer;
     try {
