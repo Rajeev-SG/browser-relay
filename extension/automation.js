@@ -1032,6 +1032,10 @@ export function createAutomation({
       fail(value.error, NODE_ERROR_MESSAGES[value.error] || value.error, 409);
     return value;
   }
+  // Settles at the main document's next change, or within a second. Only a hint
+  // to look again sooner: callers keep polling for what it cannot see (iframes,
+  // shadow roots, style sheets).
+  const pageChanged = (tabId) => evaluate(tabId, `new Promise(resolve=>{const observer=new MutationObserver(()=>done()),timer=setTimeout(()=>done(),1000),done=()=>{observer.disconnect();clearTimeout(timer);resolve()};observer.observe(document,{subtree:true,childList:true,attributes:true,characterData:true})})`).catch(() => {});
   async function waitForCssSelector(tabId, selector, stateName, timeoutMs) {
     const expr = `new Promise((resolve) => {
       const sel = ${JSON.stringify(selector)};
@@ -1565,9 +1569,12 @@ export function createAutomation({
         return await waitForCssSelector(tabId, fastCss, stateName, timeoutMs);
       }
       const deadline = Date.now() + timeoutMs;
-      let pollMs = 15;
+      let pollMs = 15, changed;
       do {
         checkCancelled(signal);
+        const started = Date.now();
+        // Listening starts before the look, so no change falls between them.
+        changed ||= pageChanged(tabId).then(() => { changed = null; });
         try {
           const node = await resolveNode(tabId, action.target),
             details = await nodeCall(tabId, node, "inspect");
@@ -1595,7 +1602,11 @@ export function createAutomation({
             throw error;
         }
         if (Date.now() >= deadline) break;
-        await pause(Math.min(pollMs, deadline - Date.now()), signal);
+        // Look again as soon as the page changes, but on a page that never stops
+        // changing spend at most half the time looking.
+        const rest = Math.min(pollMs, deadline - Date.now()), breather = Math.min(rest, Date.now() - started);
+        await pause(breather, signal);
+        await Promise.race([changed, pause(rest - breather, signal)]);
         pollMs = Math.min(50, pollMs + 10);
       } while (true);
       fail("wait_timeout", "Target did not reach the requested state", 408);

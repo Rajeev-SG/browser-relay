@@ -3,7 +3,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
-import { setupBrowser } from "./helpers/real-browser.mjs";
+import { setupBrowser, waitFor } from "./helpers/real-browser.mjs";
 import { readPng } from "../bench/opus56/png.mjs";
 
 const options = { skip: process.env.BROWSER_RELAY_E2E !== "1", timeout: 60000 };
@@ -147,6 +147,47 @@ test("direct wait reports a DOM change at once and still catches everything poll
     assert.equal((await gone).matched, true);
     await assert.rejects(wait({ selector: "#never", timeoutMs: 300 }), (e) => e.code === "wait_timeout");
     await assert.rejects(wait({ selector: "[[" }), (e) => e.code === "invalid_selector");
+  }
+});
+
+test("role wait reports a page change at once and still catches what the page cannot report", options, async (t) => {
+  const env = await setupBrowser({ nativeVisibility: true });
+  t.after(env.close);
+  const { page, request, tab } = env, tabId = tab.id;
+  const wait = (target, state = "visible", timeoutMs = 3000) => request("POST", "/api/actions", { tabId, observe: "none", actions: [{ type: "wait", target, state, timeoutMs }] })
+    .then((r) => ({ code: r.code || "matched", at: Date.now() }), (e) => ({ code: e.code, at: Date.now() }));
+  // Start waiting, let at least one look fail, change the page, time the answer.
+  const after = async (waiting, change, delay = 90) => {
+    await new Promise((r) => setTimeout(r, delay));
+    const at = Date.now();
+    await page.evaluate(change);
+    const r = await waiting;
+    return { code: r.code, ms: r.at - at };
+  };
+  for (const hidden of [false, true]) {
+    if (hidden) { const other = await env.context.newPage(); await other.bringToFront(); } else await page.bringToFront();
+    await page.evaluate(() => { document.body.innerHTML = "<main id=m></main><iframe id=f srcdoc='<p>frame</p>'></iframe><div id=host></div>"; host.attachShadow({ mode: "open" }).innerHTML = "<p>shadow</p>"; });
+    await waitFor(() => page.evaluate(() => !!f.contentDocument?.querySelector("p")));
+    assert.equal(await page.evaluate(() => document.visibilityState), hidden ? "hidden" : "visible");
+    const delays = [];
+    for (let i = 0; i < 9; i++) {
+      const r = await after(wait({ role: "button", name: `B${i}` }), `m.innerHTML="<button>B${i}</button>"`, 90 + i * 7);
+      assert.equal(r.code, "matched"); delays.push(r.ms);
+    }
+    delays.sort((a, b) => a - b);
+    assert(delays[4] < 22, `median ${delays[4]} ms; polling alone needs about 30`);
+    assert.equal((await after(wait({ role: "button", name: "B8" }, "enabled"), "0")).code, "matched");
+    assert.equal((await after(wait({ role: "button", name: "Renamed" }), "m.firstChild.firstChild.data='Renamed'")).code, "matched");
+    assert.equal((await after(wait({ role: "button", name: "Renamed" }, "detached"), "m.innerHTML=''")).code, "matched");
+    // Changes only polling can see.
+    assert.equal((await after(wait({ role: "button", name: "In frame" }), "f.contentDocument.body.innerHTML='<button>In frame</button>'")).code, "matched");
+    assert.equal((await after(wait({ role: "button", name: "In shadow" }), "host.shadowRoot.innerHTML='<button>In shadow</button>'")).code, "matched");
+    // A page that never stops changing still times out, on time.
+    await page.evaluate(() => { window.n = 0; window.busy = setInterval(() => { m.textContent = String(n++); }, 1); });
+    const started = Date.now(), never = await wait({ role: "button", name: "Never" }, "visible", 400);
+    assert.equal(never.code, "wait_timeout");
+    assert(never.at - started >= 395 && never.at - started < 900, `${never.at - started} ms`);
+    await page.evaluate(() => clearInterval(busy));
   }
 });
 
