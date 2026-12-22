@@ -10,6 +10,7 @@ import { WebSocketServer, WebSocket } from "ws";
 import { SNAPSHOT_JS } from "./snapshot.js";
 import { buildWaitExpression, normalizeWaitOptions } from "../extension/wait.js";
 import { createCdpBridge } from "./cdp-bridge.js";
+import { createNavigationWatch } from "./navigation.js";
 import { FAST_PNG, isAutomationPath, isTaskRequest, PROTOCOL_VERSION } from "../extension/protocol.js";
 let executorInfo = null;
 // True when the connected extension runs code from another release than this
@@ -193,6 +194,8 @@ function waitForExtension(timeoutMs = 3_000) {
 // body field). Legacy tab commands forward it so the extension's lease check
 // lets the session that claimed a tab keep using it. Raw CDP clients have none.
 const leaseContext = new AsyncLocalStorage();
+// Navigations in progress, each following the events of its own tab.
+const navigationWatches = new Map();
 
 function sendToExtension(method, params, sessionId) {
   const ws = extensionWs;
@@ -491,6 +494,7 @@ function onExtensionMessage(data) {
     const eventSessionId = msg.params?.sessionId;
     const eventTabId = msg.params?.tabId;
     cdpBridge.event(cdpMethod, cdpParams, eventSessionId);
+    for (const [watch, session] of navigationWatches) if (session === eventSessionId) watch.event(cdpMethod, cdpParams);
 
     if (eventSessionId && (
       cdpMethod === "Runtime.consoleAPICalled" ||
@@ -887,8 +891,14 @@ async function handleNavigate(req, res) {
       throw err;
     }
   }
-  const result = await sendToExtension("Page.navigate", { url }, sessionId);
-  await new Promise((r) => setTimeout(r, 500));
+  const watch = createNavigationWatch();
+  navigationWatches.set(watch, sessionId);
+  let result, page;
+  try {
+    result = await sendToExtension("Page.navigate", { url }, sessionId);
+    page = await watch.settled((method, params) => sendToExtension(method, params, sessionId), result);
+  } finally { navigationWatches.delete(watch); }
+  if (page) return jsonResponse(res, 200, { ok: true, url: page.url || url, title: page.title, ...result });
   let title = "", finalUrl = url;
   try {
     const titleResult = await sendToExtension("Runtime.evaluate", { expression: "document.title", returnByValue: true }, sessionId);

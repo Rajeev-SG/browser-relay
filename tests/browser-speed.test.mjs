@@ -2,6 +2,7 @@
 // keep the exact result or readiness promise of the slower one it replaced.
 import test from "node:test";
 import assert from "node:assert/strict";
+import { createServer } from "node:http";
 import { setupBrowser } from "./helpers/real-browser.mjs";
 import { readPng } from "../bench/opus56/png.mjs";
 
@@ -54,5 +55,62 @@ test("a screenshot after an action shows a render that lands two animation frame
     const r = await request("POST", "/api/actions", { tabId: tab.id, observe: "screenshot", actions: [{ type: "click", target: { selector: "#go" } }] });
     const px = readPng(r.task.observation.data).at(350, 400).slice(0, 3);
     assert(px.every((v, k) => Math.abs(v - ink[k]) < 12), `run ${i}: got ${px}, wanted ${ink}`);
+  }
+});
+
+// Small site whose pages finish at different, known moments.
+async function site(t) {
+  const pages = {
+    "/plain": "<title>Plain</title><h1>Plain</h1>",
+    "/fetches": "<title>Loading</title><p id=o></p><script>fetch('/slow?ms=220').then(r=>r.text()).then(x=>{o.textContent=x;document.title='Fetched'})</script>",
+    "/chain": "<title>Loading</title><p id=o></p><script>addEventListener('load',()=>setTimeout(()=>fetch('/slow?ms=90').then(r=>r.text()).then(x=>setTimeout(()=>{o.textContent=x;document.title='Chained'},50)),60))</script>",
+    "/redirect": "<title>Old</title><script>addEventListener('load',()=>setTimeout(()=>location.replace('/plain'),40))</script>",
+    "/busy": "<title>Busy</title><p id=o></p><script>let n=0;setInterval(()=>{o.textContent=++n},25)</script>",
+    "/router": "<title>Home</title><script>onhashchange=()=>setTimeout(()=>{document.title='View '+location.hash},50)</script>",
+  };
+  const server = createServer((req, res) => {
+    const u = new URL(req.url, "http://x");
+    if (u.pathname === "/slow") return setTimeout(() => res.end("late data"), Number(u.searchParams.get("ms")));
+    res.setHeader("Content-Type", "text/html");
+    if (u.pathname === "/drip") { res.write("<title>Half</title><p>first half</p>"); return setTimeout(() => res.end("<p id=end>second half</p><script>document.title='Whole'</script>"), 200); }
+    res.end(pages[u.pathname] || "<title>None</title>");
+  });
+  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  t.after(() => { server.closeAllConnections(); server.close(); });
+  return `http://127.0.0.1:${server.address().port}`;
+}
+
+test("navigate returns once the page has settled, and never before", options, async (t) => {
+  const base = await site(t);
+  // Real hidden tabs: relay-created tabs stay in the background.
+  const env = await setupBrowser({ nativeVisibility: true });
+  t.after(env.close);
+  const { tabId } = await env.request("POST", "/api/tabs/create", { url: `${base}/plain` });
+  await env.page.bringToFront();
+  for (const target of [env.tab.id, tabId]) {
+    const hidden = target === tabId;
+    const go = async (path) => { const at = Date.now(); const r = await env.request("POST", "/api/navigate", { tabId: target, url: path.startsWith("http") ? path : base + path }); return { ...r, ms: Date.now() - at }; };
+    const read = async (expression) => (await env.request("POST", "/api/eval", { tabId: target, expression })).result.value;
+    const plain = await go("/plain");
+    assert.equal(plain.title, "Plain"); assert.equal(plain.url, `${base}/plain`); assert(plain.loaderId);
+    assert(plain.ms < 450, `plain page took ${plain.ms} ms`);
+    assert.equal(await read("document.visibilityState"), hidden ? "hidden" : "visible");
+    // Chromium delays timers in hidden tabs by up to a second, so pages that
+    // finish on a timer were never ready within the old 500 ms there either.
+    for (const [path, title] of [["/fetches", "Fetched"], ["/drip", "Whole"], ...(hidden ? [] : [["/chain", "Chained"]])]) {
+      const r = await go(path);
+      assert.equal(r.title, title, `${path} returned before it finished`);
+      assert.equal(await read("document.title"), title);
+    }
+    const busy = hidden ? null : await go("/busy");
+    if (busy) { assert.equal(busy.title, "Busy"); assert(busy.ms >= 480, `a page that never goes quiet returned after ${busy.ms} ms`); }
+    const dead = await go("http://127.0.0.1:9/");
+    assert.match(dead.errorText, /ERR_/); assert(dead.ms >= 480);
+    if (hidden) continue;
+    const moved = await go("/redirect");
+    assert.equal(moved.url, `${base}/plain`); assert.equal(moved.title, "Plain");
+    await go("/router");
+    const view = await go("/router#two");
+    assert.equal(view.title, "View #two");
   }
 });
