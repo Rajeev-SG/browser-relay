@@ -1286,7 +1286,7 @@ function wantsJson(args) {
 }
 
 async function relayRequest(method, path, body, options = {}) {
-  const request=createTransport({url:RELAY_URL,remoteDeviceId:remoteContext?.remoteDeviceId || '',remoteHost:remoteContext?.host});
+  const request=createTransport({url:RELAY_URL,remoteDeviceId:remoteContext?.remoteDeviceId || '',remoteHost:remoteContext?.host,oneShot:true});
   try { return await request(method,path,body,options); }
   catch (err) {
     const payload=err.payload || fallbackErrorPayload(err.message);

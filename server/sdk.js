@@ -4,7 +4,7 @@ import {
   remoteHttpBase,
 } from "./remote-protocol.js";
 import { randomUUID } from "node:crypto";
-import http from "node:http";
+import { isLoopback, loopbackFetch } from "./loopback-http.js";
 import { isAutomationPath, isTaskRequest } from "../extension/protocol.js";
 
 export class BrowserRelayError extends Error {
@@ -21,7 +21,8 @@ export class BrowserRelayError extends Error {
 // https and the remote hub keep using fetch. Errors are shaped like fetch's
 // (TypeError "fetch failed", no .code, abort reason preserved) so callers and
 // error mapping are unchanged.
-function httpFetch(target, { method, headers, body, signal }) {
+async function httpFetch(target, { method, headers, body, signal }) {
+  const { default: http } = await import("node:http");
   return new Promise((resolve, reject) => {
     if (signal.aborted) return reject(signal.reason);
     const req = http.request(target, { method, headers }, (res) => {
@@ -57,6 +58,7 @@ export function createTransport({
   url = process.env.BROWSER_RELAY_URL || "http://127.0.0.1:18795",
   remoteDeviceId = process.env.BROWSER_RELAY_REMOTE_DEVICE_ID,
   remoteHost = process.env.BROWSER_RELAY_REMOTE_HOST || DEFAULT_REMOTE_HOST,
+  oneShot = false, // a process that exits after a call or two: skip node:http
 } = {}) {
   const remote = remoteDeviceId ? parseRemoteDeviceId(remoteDeviceId) : null;
   const request = async (method, path, body, { signal, timeoutMs = 35000 } = {}) => {
@@ -83,7 +85,7 @@ export function createTransport({
       const target = remote
         ? `${remoteHttpBase(remoteHost)}/v1/rpc`
         : `${url.replace(/\/$/, "")}${path}`;
-      const send = /^http:/i.test(target) ? httpFetch : fetch;
+      const send = !/^http:/i.test(target) ? fetch : oneShot && isLoopback(target) ? loopbackFetch : httpFetch;
       const response = await send(
         target,
         {
