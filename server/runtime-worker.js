@@ -9,6 +9,10 @@ import { createBrowser } from "./sdk.js";
 const input = new PassThrough(),
   output = new PassThrough();
 output.resume();
+// The REPL does not give the eval callback every error: a rejected top-level
+// await, or a throw in a timer, goes to its own error handling. Take those from
+// there, so a failed browser call ends the run at once.
+let finishRun;
 const runtime = repl.start({
   prompt: "",
   input,
@@ -16,7 +20,14 @@ const runtime = repl.start({
   terminal: false,
   useGlobal: false,
   ignoreUndefined: true,
+  // Node 25.9 and later.
+  handleError: (error) => {
+    finishRun?.(error);
+    return "ignore";
+  },
 });
+// Older Node has no such option, but routes the same errors through a domain.
+runtime._domain?.on("error", (error) => finishRun?.(error));
 const pending = new Map();
 const outputCache = new Map();
 const OUTPUT_LIMIT = 100000, CACHE_LIMIT = 4_000_000;
@@ -84,10 +95,6 @@ runtime.context.console = {
   error: (...v) => v.forEach(write),
   warn: (...v) => v.forEach(write),
 };
-// Node REPL routes rejected top-level await through its domain instead of the
-// eval callback. Bridge that path so a browser error is returned immediately.
-let finishRun;
-runtime._domain.on("error", (error) => finishRun?.(error));
 process.on("message", (message) => {
   if (message.type === "response") {
     const waiter = pending.get(message.id);
