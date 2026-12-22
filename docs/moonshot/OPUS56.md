@@ -13,6 +13,7 @@ An independent review of the first version (28adcb0) confirmed its speed and ask
 - The average over the 49 operations is 1.38x live and 1.44x Neon (geometric mean of medians; 1.46x and 1.56x before the fixes). It overstates everyday gain: a few large wins carry it. Without the three "how soon is it noticed" rows it is 1.28x.
 - What you will notice: `click` 14.8 -> 2.4 ms, a waited-for element noticed after 1.8 ms instead of 49, screenshots 1.2x to 2x faster, CLI commands 1.3x to 1.8x.
 - What you will not: reading, observing and ordinary page actions are the same, and `navigate` is back to live's speed.
+- **One open question:** Chromium crashed three times in 20,262 rapid test navigations with this work and never in 26,806 on live. See "Open" below.
 - The rest of the time is mostly Chromium itself: drawing frames, compressing pictures, building its accessibility tree. That is why 10x is not available on this path. Only one operation clears it.
 
 ## Held-out set (frozen in f8b1d2a before any optimisation, not tuned on)
@@ -225,13 +226,37 @@ Also in live, left alone: direct double click sends one press, scaled iframes ge
 - Event-driven readiness for the grouped `navigate` action: 25.6 -> 25.5 ms. Chromium's own navigation is 17 of 18 ms.
 - Not tried, with reasons: `captureVisibleTab` is limited to two calls a second and only sees the active tab; a mirror of the accessibility tree kept from change events cannot prove it is current; reading the tree in pieces can mix two page states.
 
+## Open: a rare Chromium crash under rapid navigation
+
+Chromium 153 itself crashed four times while I tested. Each time it was the whole browser, in its main process, with the same stack, and a page load had just been asked for. **Live has not shown it. The cause is not settled, and I cannot say it is unrelated to this work.**
+
+Counts on mac-m5. Each navigation is a page with an iframe, read by the relay and left within about 100 ms, over and over. "This work" was the bug-fix branch on top of this one, not this branch alone.
+
+| What ran | This work: navigations, crashes | Live: navigations, crashes |
+|---|---|---|
+| The iframe-click test, repeated | 7,320, 1 | 2,640, 0 |
+| Loop: read, click in the iframe, navigate | 9,155, 1 | 7,611, 0 |
+| Loop: read, navigate, no click | 3,787, 1 | 7,531, 0 |
+| Loop: navigate only, no relay command | not run | 9,024, 0 |
+| **Total** | **20,262, 3** | **26,806, 0** |
+
+- The fourth crash was the first one seen, in an ordinary run of the browser suite. One more repeat of the test failed for a reason I lost; no crash report was written for it.
+- If both builds crashed equally often, all three landing on this work would happen about 1 time in 12 (1 in 7 leaving out the row without relay commands). That leans towards this work but does not show it.
+- Against that: one crash came with no click at all. There the relay's only command is `observe`, for which both builds send the browser the same commands in the same order (`trace-live`, `trace-mine`).
+- The last two live rows ran partly at background priority, so their timing differs from the rest.
+- On mac-intel nothing crashed in 2,820 navigations on live, 2,876 on this branch and 2,900 on the bug-fix branch. That Mac cannot run Chromium 153, so this was 150, and it is too few runs for a crash this rare.
+- This branch alone was not in the mac-m5 loops. Its benchmarks and suites show no crash report.
+
+To settle it: 40,000 navigations per build or more, on a spare machine that runs Chromium 153, live against this branch.
+
 ## Risks: what to attack first
 
-1. **Role query** (visible pages with 400+ elements): match counts equal a full read on 14 fixture pages and over 20 roles, but real pages have stranger trees. It falls back to the full read when hidden, late or refused.
-2. **`cdp-sequence`** is a new message. The lease is checked before anything else, a missing or unknown tab session is refused, and each step still goes through the same handler as before. An older extension gets the old step-by-step path.
-3. **Packing big pictures again** is new code in the daemon (`server/png.js`). It runs only above 5 MB of base64. Pixels are identical on every test picture; if anything in the file is unexpected, the original picture is returned.
-4. **The CLI's own small HTTP client.** Only for plain `http` to this machine. Cut-off, chunked and non-HTTP replies are errors. Our daemon never sends a chunked reply; a local proxy that does would need `node:http` back.
-5. **Iframe click proof.** The pointer is checked inside the frame before the click; without proof the old wait applies. The wait after the click is live's.
+1. **The crash above.** Real use does not leave pages every 100 ms, but a browser crash costs far more than a slow click.
+2. **Role query** (visible pages with 400+ elements): match counts equal a full read on 14 fixture pages and over 20 roles, but real pages have stranger trees. It falls back to the full read when hidden, late or refused.
+3. **`cdp-sequence`** is a new message. The lease is checked before anything else, a missing or unknown tab session is refused, and each step still goes through the same handler as before. An older extension gets the old step-by-step path.
+4. **Packing big pictures again** is new code in the daemon (`server/png.js`). It runs only above 5 MB of base64. Pixels are identical on every test picture; if anything in the file is unexpected, the original picture is returned.
+5. **The CLI's own small HTTP client.** Only for plain `http` to this machine. Cut-off, chunked and non-HTTP replies are errors. Our daemon never sends a chunked reply; a local proxy that does would need `node:http` back.
+6. **Iframe click proof.** The pointer is checked inside the frame before the click; without proof the old wait applies. The wait after the click is live's.
 
 Defaults are unchanged: `fastPath`, `/api/batch`, `/ws`, replay and the adaptive planner stay off, and so does `returnWhenQuiet`. No origin, JSON, lease, cancellation, ambiguity or wait check was removed, and the six blocker suites pass.
 
@@ -244,7 +269,7 @@ Defaults are unchanged: `fastPath`, `/api/batch`, `/ws`, replay and the adaptive
 
 The skipped unit tests are the browser tests, which run separately. Every Node 26 failure is the `exec` fault above, the same as on live; the second pull request fixes it. The reviewer's reproduction scripts now give live's result on every finding, and `same-reads.mjs` finds 0 of 120 page reads different from live's.
 
-`tests/runtime.test.mjs` "runtime timeout requests cancellation" can miss its 200 ms when the machine is busy. It was not touched here and passes alone.
+`tests/runtime.test.mjs` "runtime timeout requests cancellation" can miss its 200 ms when the machine is busy. It was not touched here and passes alone. Do not run the browser suite at background priority: the wait for a paint gives up after 40 ms, as on live, and four timing tests then fail.
 
 ## One slip
 
