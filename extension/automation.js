@@ -340,22 +340,108 @@ export function createAutomation({
     st.sessions.set(frameId, attached.sessionId);
     return attached.sessionId;
   }
+  async function ensureAutoAttach(tabId) {
+    const st = state(tabId);
+    if (st.autoAttached) return;
+    await cdp(tabId, "Target.setAutoAttach", {
+      autoAttach: true,
+      waitForDebuggerOnStart: false,
+      flatten: true,
+    });
+    st.autoAttached = true;
+  }
+  async function frameAx(tabId, frameId, sessionId) {
+    try {
+      const { nodes } = await cdp(tabId, "Accessibility.getFullAXTree", { frameId }, sessionId);
+      return { nodes, sessionId };
+    } catch {
+      sessionId = await frameSession(tabId, frameId);
+      const { nodes } = await cdp(tabId, "Accessibility.getFullAXTree", {}, sessionId);
+      return { nodes, sessionId };
+    }
+  }
+  // Every frame of the page, parents first, including out-of-process iframes
+  // that only exist as attached targets. `read` returns the session that the
+  // frame's children are reachable through.
+  async function walkFrames(tabId, mainTree, read, onError) {
+    const seen = new Set();
+    const visit = async (entry, parentId, session) => {
+      seen.add(entry.frame.id);
+      const sessionId = await read(entry.frame, parentId, session);
+      await Promise.all((entry.childFrames || []).map((child) => visit(child, entry.frame.id, sessionId)));
+    };
+    await visit(mainTree);
+    const detached = [...(children.get(tabId)?.values() || [])].filter(
+      (child) => child.targetInfo.type === "iframe" && !seen.has(child.targetInfo.targetId),
+    );
+    await Promise.all(
+      detached.map(async (child) => {
+        try {
+          const { frameTree } = await cdp(tabId, "Page.getFrameTree", {}, child.sessionId);
+          await visit(frameTree, frameTree.frame.parentId || mainTree.frame.id, child.sessionId);
+        } catch (error) {
+          onError(child.targetInfo.targetId, error);
+        }
+      }),
+    );
+  }
+  const axName = (node) => {
+    const name = String(valueOf(node.name) || "").replace(/\s+/g, " ").trim();
+    return valueOf(node.role) === "RootWebArea" ? name.replace(/^[🔵⚪]+\s*/u, "") : name;
+  };
+  // Nodes that carry no information of their own are left out of every read.
+  const UNNAMED_LAYOUT = new Set(["none", "generic", "LabelText", "paragraph", "Legend", "MenuListPopup"]);
+  const isLayoutOnly = (role, name) => role === "InlineTextBox" || (!name && UNNAMED_LAYOUT.has(role));
+  // The main document's nodes for one role. On a big page Chromium filters
+  // them itself, several times faster than sending every node out. It answers at
+  // the next frame, so that is slower on a small page and never happens in a
+  // hidden tab: both get the full read, as does a query that is late because
+  // the tab was hidden meanwhile.
+  async function mainFrameRole(tabId, frameId, role) {
+    const all = async () => (await frameAx(tabId, frameId)).nodes;
+    const [visibility, elements] = await evaluate(tabId, "[document.visibilityState,document.getElementsByTagName('*').length]");
+    if (visibility !== "visible" || elements < 400) return all();
+    const { result } = await cdp(tabId, "Runtime.evaluate", { expression: "document" });
+    let timer;
+    try {
+      const late = new Promise((resolve) => { timer = setTimeout(resolve, 200 + elements / 10, null); });
+      const query = cdp(tabId, "Accessibility.queryAXTree", { objectId: result.objectId, role }).then((r) => r.nodes, () => null);
+      return (await Promise.race([query, late])) || (await all());
+    } finally {
+      clearTimeout(timer);
+      void cdp(tabId, "Runtime.releaseObject", { objectId: result.objectId }).catch(() => {});
+    }
+  }
+  // Every element with one role, by the same rules as a full read but without
+  // building the snapshot: hidden, ignored and layout-only nodes are dropped.
+  async function findByRole(tabId, role) {
+    const [{ frameTree }] = await Promise.all([cdp(tabId, "Page.getFrameTree"), ensureAutoAttach(tabId)]);
+    const found = [], mainId = frameTree.frame.id;
+    await walkFrames(tabId, frameTree, async (frame, parentId, session) => {
+      const main = frame.id === mainId;
+      const ax = main
+        ? { nodes: await mainFrameRole(tabId, mainId, role) }
+        : await frameAx(tabId, frame.id, session).catch((error) => {
+            if (error.code === "task_cancelled") throw error;
+            return { nodes: [], sessionId: session };
+          });
+      for (const node of ax.nodes || []) {
+        if (node.ignored || valueOf(node.role) !== role || !node.backendDOMNodeId) continue;
+        const name = axName(node);
+        if (!isLayoutOnly(role, name))
+          found.push({ name, frameId: frame.id, node: { backendId: node.backendDOMNodeId, frameId: main ? undefined : frame.id, sessionId: ax.sessionId } });
+      }
+      return ax.sessionId;
+    }, () => {});
+    return found;
+  }
   async function tree(tabId, includeTarget) {
     const st = state(tabId);
-    const setupAutoAttach = st.autoAttached
-      ? Promise.resolve()
-      : cdp(tabId, "Target.setAutoAttach", {
-          autoAttach: true,
-          waitForDebuggerOnStart: false,
-          flatten: true,
-        }).then(() => {
-          st.autoAttached = true;
-        });
     const [meta, frames, mainAxResult] = await Promise.all([
       evaluate(tabId, metadataExpression),
       cdp(tabId, "Page.getFrameTree"),
       cdp(tabId, "Accessibility.getFullAXTree", {}).catch(() => null),
-      setupAutoAttach,
+      ensureAutoAttach(tabId),
     ]);
     const nodes = [],
       warnings = [],
@@ -415,42 +501,19 @@ export function createAutomation({
       return rendererDOM.get(key);
     }
     const mainFrameId = frames.frameTree.frame.id;
-    const visit = async (entry, parent, forcedSession, prefetchedAx) => {
-      const frameId = entry.frame.id;
-      let result = prefetchedAx || null,
-        sessionId = forcedSession;
+    const read = async (frame, parent, session) => {
+      const frameId = frame.id;
+      let result = frameId === mainFrameId ? mainAxResult : null,
+        sessionId = session;
       if (!result) {
         try {
-          result = await cdp(
-            tabId,
-            "Accessibility.getFullAXTree",
-            { frameId },
-            sessionId,
-          );
-        } catch (error) {
-          try {
-            sessionId = await frameSession(tabId, frameId);
-            result = await cdp(
-              tabId,
-              "Accessibility.getFullAXTree",
-              {},
-              sessionId,
-            );
-          } catch (inner) {
-            warnings.push({
-              frameId,
-              code: "frame_unavailable",
-              message: inner.message,
-            });
-          }
+          result = await frameAx(tabId, frameId, session);
+          sessionId = result.sessionId;
+        } catch (inner) {
+          warnings.push({ frameId, code: "frame_unavailable", message: inner.message });
         }
       }
-      frameInfo.push({
-        id: frameId,
-        parentId: parent,
-        url: entry.frame.url,
-        sessionId,
-      });
+      frameInfo.push({ id: frameId, parentId: parent, url: frame.url, sessionId });
       const rawAxNodes = result?.nodes || [];
       // Chromium AX tree already includes resolved `url` on link nodes; only fall
       // back to heavy DOMSnapshot.captureSnapshot if a non-ignored link lacks it.
@@ -479,24 +542,8 @@ export function createAutomation({
           frameId === (includeTarget.frameId || frames.frameTree.frame.id);
         if (node.ignored && !selectedRoot) continue;
         const role = valueOf(node.role),
-          name = String(valueOf(node.name) || "")
-            .replace(/\s+/g, " ")
-            .trim()
-            .replace(role === "RootWebArea" ? /^[🔵⚪]+\s*/u : /$^/, "");
-        if (
-          [
-            "none",
-            "generic",
-            "InlineTextBox",
-            "LabelText",
-            "paragraph",
-            "Legend",
-            "MenuListPopup",
-          ].includes(role) &&
-          !name && !selectedRoot
-        )
-          continue;
-        if (role === "InlineTextBox") continue;
+          name = axName(node);
+        if (isLayoutOnly(role, name) && !(selectedRoot && role !== "InlineTextBox")) continue;
         const backendId = node.backendDOMNodeId;
         const key = `${frameId}:${backendId}`;
         const ancestry = [];
@@ -570,48 +617,10 @@ export function createAutomation({
           frameId,
         });
       }
-      if (entry.childFrames?.length) {
-        await Promise.all(
-          entry.childFrames.map((child) => visit(child, frameId, sessionId)),
-        );
-      }
+      return sessionId;
     };
-    await visit(
-      frames.frameTree,
-      undefined,
-      undefined,
-      frames.frameTree.frame.id === mainFrameId ? mainAxResult : null,
-    );
-    const extraChildren = [...(children.get(tabId)?.values() || [])].filter(
-      (child) =>
-        child.targetInfo.type === "iframe" &&
-        !frameInfo.some((f) => f.id === child.targetInfo.targetId),
-    );
-    if (extraChildren.length) {
-      await Promise.all(
-        extraChildren.map(async (child) => {
-          try {
-            const childTree = await cdp(
-              tabId,
-              "Page.getFrameTree",
-              {},
-              child.sessionId,
-            );
-            await visit(
-              childTree.frameTree,
-              childTree.frameTree.frame.parentId || frames.frameTree.frame.id,
-              child.sessionId,
-            );
-          } catch (error) {
-            warnings.push({
-              frameId: child.targetInfo.targetId,
-              code: "frame_unavailable",
-              message: error.message,
-            });
-          }
-        }),
-      );
-    }
+    await walkFrames(tabId, frames.frameTree, read, (frameId, error) =>
+      warnings.push({ frameId, code: "frame_unavailable", message: error.message }));
     const active = new Set(nodes.map((n) => n.ref).filter(Boolean));
     for (const [ref, node] of st.refs)
       if (!active.has(ref)) {
@@ -1092,6 +1101,16 @@ export function createAutomation({
     if (v?.matched) return { matched: true };
     fail("wait_timeout", "Target did not reach the requested state", 408);
   }
+  function checkMatches(matches) {
+    if (!matches.length)
+      fail("element_not_found", "No matching accessible element", 404);
+    if (matches.length !== 1)
+      fail(
+        "ambiguous_target",
+        `Target matches ${matches.length} elements; use a ref, scope, or frameId`,
+        409,
+      );
+  }
   async function resolveNode(tabId, target, depth = 0) {
     if (depth > 5) fail("invalid_target", "Scope nesting is too deep");
     if (typeof target === "string")
@@ -1115,6 +1134,15 @@ export function createAutomation({
       return node;
     }
     if (target.role || target.name) {
+      const named = (n) =>
+        (!target.frameId || n.frameId === target.frameId) &&
+        (target.name === undefined ||
+          (target.exact === false ? n.name.includes(target.name) : n.name === target.name));
+      if (typeof target.role === "string" && !target.scope) {
+        const matches = (await findByRole(tabId, target.role)).filter(named);
+        checkMatches(matches);
+        return matches[0].node;
+      }
       const scope = target.scope
         ? await resolveNode(tabId, target.scope, depth + 1)
         : null;
@@ -1122,7 +1150,7 @@ export function createAutomation({
       const matches = data.nodes.filter(
         (n) =>
           n.ref &&
-          (!target.frameId || n.frameId === target.frameId) &&
+          named(n) &&
           (!scope ||
             (
               st.ancestors.get(
@@ -1131,20 +1159,9 @@ export function createAutomation({
             ).includes(
               `${scope.frameId || data.frames[0]?.id}:${scope.backendId}`,
             )) &&
-          (!target.role || n.role === target.role) &&
-          (target.name === undefined ||
-            (target.exact === false
-              ? n.name.includes(target.name)
-              : n.name === target.name)),
+          (!target.role || n.role === target.role),
       );
-      if (!matches.length)
-        fail("element_not_found", "No matching accessible element", 404);
-      if (matches.length !== 1)
-        fail(
-          "ambiguous_target",
-          `Target matches ${matches.length} elements; use a ref, scope, or frameId`,
-          409,
-        );
+      checkMatches(matches);
       return st.refs.get(matches[0].ref);
     }
     if (typeof target.selector !== "string")

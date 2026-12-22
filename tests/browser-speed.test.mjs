@@ -250,3 +250,68 @@ test("iframe clicks reach the frame however it just appeared, scrolled or moved"
   await assert.rejects(request("POST", "/api/actions", { tabId, observe: "none", actions: [{ type: "click", target: { selector: "#b", frameId } }] }));
   assert.equal(await page.evaluate(() => strays), 0);
 });
+
+test("role targets find exactly what a full read lists, in the page, its iframes and shadow roots", options, async (t) => {
+  const inner = "<button>Save</button><button>Only in frame</button><input aria-label=Memo>";
+  const server = createServer((req, res) => {
+    res.setHeader("Content-Type", "text/html");
+    const { port } = server.address();
+    res.end(req.url.startsWith("/frame") ? inner : `<title>Roles</title><main><h1>Two\n  words</h1><button>Save</button><button>Save</button><button> Spaced\n  name </button>
+      <button aria-hidden=true>Ghost</button><button style="visibility:hidden">Invisible</button><button disabled>Off</button><div role=button tabindex=0>Div button</div><div role=tab aria-label=Tab>x</div>
+      <p>Some text with <em>stress</em> and <a href=/x>a link</a></p><ul><li>one<li>two</ul><img alt=Pic src=data:,><img alt="" src=data:,><label>Name <input></label><input type=checkbox aria-label=Agree>
+      <select aria-label=Pick><option>A<option>B</select><table><tr><th>Head<td>Cell</table><fieldset><legend>Group</legend><input type=radio aria-label=R></fieldset><details><summary>More</summary>x</details>
+      <x-box></x-box><iframe title=same src=/frame></iframe><iframe title=cross src="http://localhost:${port}/frame?x"></iframe></main>
+      <script>customElements.define('x-box',class extends HTMLElement{connectedCallback(){this.attachShadow({mode:'open'}).innerHTML='<button>In shadow</button>'}})</script>`);
+  });
+  await new Promise((r) => server.listen(0, r));
+  t.after(() => { server.closeAllConnections(); server.close(); });
+  const env = await setupBrowser();
+  t.after(env.close);
+  const { page, request, tab } = env, tabId = tab.id;
+  await page.goto(`http://127.0.0.1:${server.address().port}/`);
+  const probe = (target) => request("POST", "/api/actions", { tabId, observe: "none", actions: [{ type: "wait", state: "attached", timeoutMs: 1, target }] })
+    .then(() => 1, (e) => ({ ambiguous_target: Number(/matches (\d+)/.exec(e.message)?.[1]), wait_timeout: 0 })[e.code] ?? e.code);
+  // First without any earlier read of this document, then compared in bulk.
+  assert.equal(await probe({ role: "button", name: "In shadow" }), 1);
+  // Small pages are read whole, big ones ask Chromium for one role: check both.
+  for (const filler of [0, 600]) {
+  await page.evaluate((n) => { document.querySelector("main").insertAdjacentHTML("beforeend", "<i></i>".repeat(n)); }, filler);
+  const { nodes, frames } = await request("POST", "/api/observe", { tabId, includeNodes: true });
+  assert.equal(frames.length, 3);
+  // The document itself cannot be waited for, only elements.
+  const listed = nodes.filter((n) => n.ref && n.role !== "RootWebArea");
+  assert(new Set(listed.map((n) => n.role)).size > 20);
+  const count = (f) => listed.filter(f).length;
+  for (const { role, name, frameId } of listed) {
+    assert.equal(await probe({ role, name }), count((n) => n.role === role && n.name === name), `${role} ${JSON.stringify(name)}`);
+    assert.equal(await probe({ role, name, frameId }), count((n) => n.role === role && n.name === name && n.frameId === frameId), `${role} ${JSON.stringify(name)} in ${frameId}`);
+  }
+  assert.equal(await probe({ role: "button" }), count((n) => n.role === "button"));
+  assert.equal(await probe({ role: "button", name: "name", exact: false }), 1);
+  for (const target of [{ role: "button", name: "Ghost" }, { role: "button", name: "Invisible" }, { role: "generic" }, { role: "InlineTextBox" }, { role: "nonsense" }])
+    assert.equal(await probe(target), count((n) => n.role === target.role && (target.name === undefined || n.name === target.name)), JSON.stringify(target));
+  const memo = page.frames().find((f) => f.url().includes("localhost"));
+  await memo.evaluate(() => { document.querySelector("input").value = ""; });
+  await request("POST", "/api/actions", { tabId, actions: [{ type: "fill", target: { role: "textbox", name: "Memo", frameId: frames.find((f) => f.url.includes("localhost")).id }, text: "ok" }] });
+  assert.equal(await memo.inputValue("input"), "ok");
+  }
+});
+
+test("role targets work on a big page in a hidden tab, and when the tab is hidden mid-call", options, async (t) => {
+  const env = await setupBrowser({ nativeVisibility: true });
+  t.after(env.close);
+  const { page, request, tab } = env, tabId = tab.id;
+  await page.bringToFront();
+  await page.evaluate(() => { document.body.innerHTML = "<i></i>".repeat(3000) + '<button onclick="this.dataset.hit=1">Pay</button>'; });
+  const other = await env.context.newPage();
+  const click = (label) => { const at = Date.now(); return request("POST", "/api/actions", { tabId, observe: "none", actions: [{ type: "click", target: { role: "button", name: "Pay" } }] }).then(() => { assert(Date.now() - at < 3000, `${label} took ${Date.now() - at} ms`); }); };
+  await other.bringToFront();
+  assert.equal(await page.evaluate(() => document.visibilityState), "hidden");
+  await click("hidden");
+  assert.equal(await page.evaluate(() => { const b = document.querySelector("button"), hit = b.dataset.hit; delete b.dataset.hit; return hit; }), "1");
+  for (let i = 0; i < 6; i++) {
+    await page.bringToFront();
+    // Whether it lands before or after the switch, the call must finish.
+    await Promise.all([request("POST", "/api/actions", { tabId, observe: "none", actions: [{ type: "wait", state: "attached", timeoutMs: 2500, target: { role: "button", name: "Pay" } }] }), other.bringToFront()]);
+  }
+});
