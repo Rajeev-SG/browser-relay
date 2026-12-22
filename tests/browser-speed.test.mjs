@@ -3,6 +3,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
+import { WebSocketServer } from "ws";
 import { setupBrowser, waitFor } from "./helpers/real-browser.mjs";
 import { readPng } from "../bench/opus56/png.mjs";
 
@@ -230,6 +231,63 @@ test("direct commands in one trip keep event order, trust, leases and not-found 
   const text = await request("GET", `/api/snapshot?tabId=${tabId}`), html = await request("GET", `/api/snapshot?tabId=${tabId}&format=html&maxLength=40`);
   assert.match(text.snapshot, /Far button/); assert.equal(text.url, page.url()); assert.equal(typeof text.title, "string"); assert.equal(text.truncated, false);
   assert.deepEqual([html.html.length, html.truncated, html.url], [40, true, page.url()]);
+});
+
+test("direct commands in one trip leave an idle leased tab asleep, and need a tab of their own", options, async (t) => {
+  const env = await setupBrowser();
+  t.after(env.close);
+  const { page, request, tab, worker } = env, tabId = tab.id;
+  await page.evaluate(() => { document.body.innerHTML = '<button id="b">Go</button><input id="a">'; });
+  await request("POST", "/api/tabs/claim", { tabId, sessionId: "owner" });
+  // Let the extension put the tab to sleep itself: a one-second idle limit, and
+  // its own housekeeping alarm run now instead of in up to thirty seconds.
+  // Asleep shows as a grey badge; a working tab has the same dot in green.
+  const asleep = async () => String(await worker.evaluate(async (url) => chrome.action.getBadgeBackgroundColor({ tabId: (await chrome.tabs.query({})).find((x) => x.url === url).id }), page.url())) === "107,114,128,255";
+  await worker.evaluate(() => chrome.storage.local.set({ idleDetachSeconds: 1 }));
+  await waitFor(async () => (await asleep()) || (await worker.evaluate(() => chrome.alarms.onAlarm.dispatch({ name: "relay-keepalive" })), false));
+  await worker.evaluate(() => chrome.storage.local.set({ idleDetachSeconds: 0 }));
+  for (const [path, body] of [["/api/click", { selector: "#b" }], ["/api/type", { selector: "#a", text: "x" }], ["/api/type", { text: "x" }], ["/api/key", { key: "x" }]]) {
+    await assert.rejects(request("POST", path, { tabId, sessionId: "intruder", ...body }), (e) => e.code === "tab_claimed", path);
+    assert(await asleep(), `${path} woke a tab leased to someone else`);
+  }
+  await request("POST", "/api/type", { tabId, sessionId: "owner", selector: "#a", text: "mine" });
+  assert.equal(await page.inputValue("#a"), "mine");
+  assert(!(await asleep()));
+  await request("POST", "/api/sessions", { sessionId: "owner", action: "stop" });
+});
+
+test("a command list runs only for the tab session it names, never for none or an unknown one", options, async (t) => {
+  const env = await setupBrowser();
+  t.after(env.close);
+  // Stand in for the relay, which always names a session it knows, and talk to
+  // the real extension directly.
+  const server = createServer((req, res) => res.end("{}")), sockets = new WebSocketServer({ server });
+  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  t.after(() => { for (const s of sockets.clients) s.terminate(); server.closeAllConnections(); server.close(); });
+  const replies = new Map(), sessions = [];
+  const connected = new Promise((resolve) => sockets.on("connection", (socket) => {
+    socket.on("message", (data) => {
+      const m = JSON.parse(data);
+      if (m.id) replies.set(m.id, m);
+      if (m.params?.method === "Target.attachedToTarget") sessions.push(m.params.params.sessionId);
+    });
+    resolve(socket);
+  }));
+  await env.worker.evaluate((relayPort) => chrome.storage.local.set({ relayPort }), server.address().port);
+  env.relay.kill("SIGTERM"); // so the extension looks for a relay again
+  const socket = await connected;
+  let last = 0;
+  const run = (steps, sessionId) => {
+    const id = ++last;
+    socket.send(JSON.stringify({ id, method: "forwardCDPCommand", params: { method: "BrowserRelay.sequence", params: { steps }, sessionId } }));
+    return waitFor(() => replies.get(id));
+  };
+  await waitFor(() => sessions.length);
+  const touch = [{ method: "Runtime.evaluate", params: { expression: "document.title='touched'", returnByValue: true } }], version = [{ method: "Browser.getVersion" }];
+  assert.match((await run(touch)).error?.message ?? "it ran", /needs a session/);
+  for (const steps of [touch, version, []]) assert.match((await run(steps, "br-tab-999")).error?.message ?? "it ran", /No attached tab for session/);
+  assert.notEqual(await env.page.title(), "touched");
+  assert.equal((await run(touch, sessions[0])).result.results[0].result.value, "touched");
 });
 
 test("scroll has moved the page by the time it returns, also in a hidden tab with smooth scrolling", options, async (t) => {

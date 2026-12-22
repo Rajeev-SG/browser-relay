@@ -719,8 +719,12 @@ async function handleForwardCdpCommand(msg) {
   // waiting for its reply before the next; `gate` stops the list unless the
   // step's evaluation returned something truthy.
   if (method === 'BrowserRelay.sequence') {
-    const tab = sessionId ? tabs.get(getTabBySessionId(sessionId)?.tabId) : null
-    if (tab?.idle) await wakeTab(getTabBySessionId(sessionId).tabId)
+    // One tab, known before anything runs: a list never falls back to another
+    // tab, and a tab leased to someone else is not even woken.
+    const tabId = sessionId ? getTabBySessionId(sessionId)?.tabId : undefined
+    if (!tabId) throw new Error(sessionId ? `No attached tab for session ${sessionId}` : `${method} needs a session`)
+    automation.sessions.check(tabId, leaseSessionId)
+    if (tabs.get(tabId)?.idle) await wakeTab(tabId)
     const results = []
     for (const step of params.steps) {
       const run = handleForwardCdpCommand({ params: { method: step.method, params: step.params, sessionId, leaseSessionId } })

@@ -163,6 +163,7 @@ export async function setupBrowser({
       request,
       tab: browser.tab(target.id),
       close,
+      relay,
       relayLog: () => relayLog,
       dir,
     };
