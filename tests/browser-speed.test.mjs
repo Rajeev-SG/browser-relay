@@ -350,6 +350,28 @@ test("iframe clicks reach the frame however it just appeared, scrolled or moved"
   assert.equal(await page.evaluate(() => strays), 0);
 });
 
+test("the page read after an iframe click shows what the click did one frame later", options, async (t) => {
+  const server = createServer((req, res) => {
+    const host = req.url === "/other" ? `http://localhost:${server.address().port}` : "";
+    res.setHeader("Content-Type", "text/html");
+    res.end(req.url === "/frame"
+      ? "<button id=b>Save</button><p id=st>Idle</p><script>b.onclick=()=>requestAnimationFrame(()=>{st.textContent='Saved'})</script>"
+      : `<iframe width=300 height=120 src="${host}/frame"></iframe>`);
+  });
+  await new Promise((r) => server.listen(0, r));
+  t.after(() => { server.closeAllConnections(); server.close(); });
+  const env = await setupBrowser({ nativeVisibility: true });
+  t.after(env.close);
+  const { page, request, tab } = env, tabId = tab.id;
+  await page.bringToFront();
+  for (const path of ["/same", "/other"]) for (const type of ["click", "double_click"]) for (let i = 0; i < 6; i++) {
+    await page.goto(`http://127.0.0.1:${server.address().port}${path}`);
+    const ref = (await request("POST", "/api/observe", { tabId })).snapshot.match(/\[([^\]]+)\] button "Save"/)[1];
+    const { task } = await request("POST", "/api/actions", { tabId, actions: [{ type, target: { ref } }] });
+    assert.match(task.observation.snapshot, /Saved/, `${path} ${type} run ${i}`);
+  }
+});
+
 test("role targets find exactly what a full read lists, in the page, its iframes and shadow roots", options, async (t) => {
   const inner = "<button>Save</button><button>Only in frame</button><input aria-label=Memo>";
   const server = createServer((req, res) => {

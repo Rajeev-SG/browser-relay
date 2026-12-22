@@ -1941,11 +1941,11 @@ export function createAutomation({
       // Default: strictly sequential mouseMoved -> mousePressed -> mouseReleased.
       // Pipelined dispatch is opt-in (fastPath) and main-frame only. Child
       // iframes also need proof that Chromium routes input into the subframe;
-      // without that proof, fall back to waiting for frames around the click.
-      const settle = isChildFrame && !(await pointerReachesFrame(tabId, node, rect, at, signal));
-      if (settle) await awaitPaint(tabId);
+      // without that proof, wait for frames before the click and hope.
+      const routed = !isChildFrame || (await pointerReachesFrame(tabId, node, rect, at, signal));
+      if (!routed) await awaitPaint(tabId);
       const moved = cdp(tabId, "Input.dispatchMouseEvent", { type: "mouseMoved", ...at });
-      if (settle) await moved;
+      if (!routed) await moved;
       else moved.catch(() => {});
       for (let i = 1; i <= clickCount; i++) {
         await cdp(tabId, "Input.dispatchMouseEvent", {
@@ -1961,8 +1961,10 @@ export function createAutomation({
           clickCount: i,
         });
       }
-      if (!settle) await moved;
-      if (settle) await awaitPaint(tabId);
+      await moved;
+      // Another question than routing: has the frame shown what the click did?
+      // It paints on its own schedule, so what is read next could miss it.
+      if (isChildFrame) await awaitPaint(tabId);
     } else {
       const mouseOps = [
         cdp(tabId, "Input.dispatchMouseEvent", { type: "mouseMoved", ...at }),
