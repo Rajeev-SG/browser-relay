@@ -9,11 +9,13 @@ import { chmodSync, cpSync, mkdirSync, rmSync, writeFileSync, readFileSync, exis
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { join } from "node:path";
+import { homedir } from "node:os";
 import { assertIsolated } from "../pilot/env.mjs";
 import { padding } from "./pad.mjs";
 
 const HERE = fileURLToPath(new URL(".", import.meta.url));
-const SCRATCH = "/private/tmp/anyjob";
+// Private to this user: the shim and the guard written here are executed.
+const SCRATCH = join(homedir(), ".cache/anyjob");
 export const MODELS = { opus: "claude-opus-5-6", sonnet: "claude-sonnet-5-6" };
 const PAD_CHARS = Number(process.env.ANYJOB_PAD_CHARS || 405000);
 
@@ -36,7 +38,7 @@ function prepare(variant) {
   const dir = join(SCRATCH, variant);
   rmSync(join(dir, ".claude"), { recursive: true, force: true });
   rmSync(join(dir, "CLAUDE.md"), { force: true });
-  for (const d of ["bin", "zsh", ".claude/skills/browser-relay", ".claude/agents"]) mkdirSync(join(dir, d), { recursive: true });
+  for (const d of ["bin", "zsh", ".claude/skills/browser-relay", ".claude/agents"]) mkdirSync(join(dir, d), { recursive: true, mode: 0o700 });
   const skill = join(dir, ".claude/skills/browser-relay");
   cpSync(join(HERE, `guides/SKILL.${v.guide}.md`), join(skill, "SKILL.md"));
   cpSync(join(HERE, `guides/references.${v.guide}`), join(skill, "references"), { recursive: true });
@@ -60,7 +62,9 @@ function environment(dir, relay) {
   const path = `${join(dir, "bin")}:/usr/bin:/bin:/usr/sbin:/sbin`;
   writeFileSync(join(dir, "zsh/.zshenv"), `export PATH="${path}"\n`);
   return {
-    ...Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(CLAUDE|ANTHROPIC|ORCA|BROWSER_RELAY)/.test(k))),
+    // Only what Claude Code needs to sign in and run: no tokens or keys from
+    // this shell reach a process that reads web pages.
+    ...Object.fromEntries(["HOME", "USER", "LOGNAME", "TMPDIR", "LANG", "LC_ALL", "TERM"].filter((k) => process.env[k]).map((k) => [k, process.env[k]])),
     PATH: path, ZDOTDIR: join(dir, "zsh"), SHELL: "/bin/zsh", BROWSER_RELAY_URL, BROWSER_RELAY_LOG_DIR,
     CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: "1", DISABLE_AUTO_COMPACT: "1", CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1", DISABLE_AUTOUPDATER: "1",
     CLAUDE_CODE_MAX_OUTPUT_TOKENS: "64000",

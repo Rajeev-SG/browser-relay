@@ -751,6 +751,35 @@ export function createAutomation({
     }
     return (h >>> 0).toString(16).padStart(8, "0");
   }
+  // Actions answer only once the page has reacted: the document is ready, has
+  // stopped changing and shows no loading notice. Bounded, so a page that never
+  // stops moving costs at most the cap. Polled from here because a hidden tab's
+  // own timers are throttled to a second.
+  const settleProbe = `(() => {
+    const s = window.__relaySettle || (window.__relaySettle = (() => {
+      const state = { last: Date.now() };
+      // Only the body: the relay's own activity icon keeps changing the head.
+      new MutationObserver((records) => { if (records.some((r) => document.body?.contains(r.target))) state.last = Date.now(); }).observe(document, { subtree: true, childList: true, attributes: true, characterData: true });
+      return state;
+    })());
+    if (document.readyState === 'loading') return false;
+    if (Date.now() - s.last < 400) return false;
+    if (document.querySelector('[aria-busy="true"]')) return false;
+    return !/(^|\\n)[ \\t]*(loading|please wait)\\b[^\\n]{0,40}(\\u2026|\\.\\.\\.)[ \\t]*($|\\n)/i.test(document.body?.innerText || '');
+  })()`;
+  async function settle(tabId, signal, capMs = 4000) {
+    const end = Date.now() + capMs;
+    await pause(100, signal);
+    while (Date.now() < end) {
+      try {
+        if (await evaluate(tabId, settleProbe)) return true;
+      } catch {
+        // A navigation replaced the document; look again in the new one.
+      }
+      await pause(75, signal);
+    }
+    return false;
+  }
   async function observe(tabId, options = {}) {
     const rawMode = options.mode || "snapshot";
     if (!["snapshot", "read", "both", "screenshot", "compact"].includes(rawMode))
@@ -861,6 +890,16 @@ export function createAutomation({
           lines.push(`${previous.records.has(key) ? "~" : "+"} ${line}`);
       if (!lines.length) lines.push("(no changes)");
     }
+    // With a diff the reader still needs to know what can be operated now.
+    let controls;
+    if (diff && options.controls) {
+      const usable = [...observationRecords(data, { mode, rootRef, compact: true }).values()]
+        .filter((line) => /^\[[^\]]+\] (textbox|searchbox|button|checkbox|radio|combobox|switch|menuitem|tab|slider|spinbutton)\b/.test(line));
+      const links = data.nodes.filter((n) => n.role === "link").length;
+      const shown = textPage(usable.join("\n"), 0, 6000);
+      controls = shown.snapshot.trimEnd() + (shown.truncated ? "\n(more controls not listed: observe to see them all)" : "") +
+        (links ? `\n(${links} links on the page; new or changed ones are listed above)` : "");
+    }
     const text = lines.join("\n"),
       page = textPage(text, 0, maxLength);
     if (!page.truncated)
@@ -891,6 +930,7 @@ export function createAutomation({
       warnings,
       capturedAt,
       totalCharacters: text.length,
+      ...(controls !== undefined ? { controls } : {}),
       scope: rootRef || (options.mode === "read" && data.nodes.some((n) => n.role === "main" && n.frameId === data.frames[0]?.id) ? "main" : "page"),
     };
     if (page.truncated && text.length <= 4_000_000) {
@@ -2897,6 +2937,7 @@ export function createAutomation({
             state(tabId).generation++;
             state(tabId).observeCache.clear();
             checkCancelled(signal);
+            if (body.observe !== "none") await settle(tabId, signal);
             return body.observe === "none"
               ? undefined
               : await observe(tabId, {
@@ -2904,9 +2945,26 @@ export function createAutomation({
                   compact: body.compact === true,
                   sessionId: body.sessionId,
                   diff: body.diff !== false,
+                  controls: true,
                   maxLength: body.maxLength,
                   slowPng: transport === "remote",
                 });
+          } catch (error) {
+            // A failed group still says where the page is, so the next move
+            // does not need a separate look.
+            if (body.observe !== "none" && !signal.aborted) {
+              try {
+                state(tabId).observeCache.clear();
+                await settle(tabId, signal, 1500);
+                job.observation = await observe(tabId, {
+                  sessionId: body.sessionId, diff: body.diff !== false, controls: true,
+                  maxLength: body.maxLength, slowPng: transport === "remote",
+                });
+              } catch {
+                // The original failure matters more than a missing look.
+              }
+            }
+            throw error;
           } finally {
             // Successful, failed or cancelled: the page may have changed.
             state(tabId).generation++;
