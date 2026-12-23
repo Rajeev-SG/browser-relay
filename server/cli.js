@@ -1298,6 +1298,28 @@ async function relayRequest(method, path, body, options = {}) {
   }
 }
 
+function actionsReport(result, session) {
+  const { task } = result;
+  const lines = [];
+  const ran = task.results.map((r) => {
+    const extra = [r.stoppedBecause && `stopped: ${r.stoppedBecause} after ${r.repeated}`, r.note, r.contentChanged === false && "no new content"].filter(Boolean);
+    return extra.length ? `${r.type} (${extra.join(", ")})` : r.type;
+  });
+  if (task.status === "completed") lines.push(`OK: ${ran.join(", ")}`);
+  else {
+    const at = task.interruptedAction ? ` at step ${task.interruptedAction.index + 1} (${task.interruptedAction.type})` : "";
+    lines.push(`FAILED${at}: ${task.error?.code}: ${task.error?.message}`, `Done before that: ${ran.join(", ") || "nothing"}. Later steps were not run.`);
+  }
+  const o = task.observation;
+  if (!o) return lines.concat("(no page view; observe to see the page)").join("\n");
+  lines.push(o.title, o.url);
+  for (const w of o.warnings || []) if (w.code !== "background_tab") lines.push(`Warning: ${w.message}`);
+  lines.push(o.diff ? "Changed since your last view (+ new, ~ changed, - gone):" : "Page:", o.snapshot);
+  if (o.nextCursor) lines.push(`CUT: ${o.totalCharacters - o.end} more characters. Get them: browser-relay read --tab <id>${session ? ` --session ${session}` : ""} --cursor ${o.nextCursor}`);
+  if (o.controls !== undefined) lines.push("Controls on the page now:", o.controls);
+  return lines.join("\n");
+}
+
 function printData(data, json) {
   if (json) {
     console.log(JSON.stringify(data, null, 2));
@@ -1414,8 +1436,16 @@ async function browserApiCommand(cmd, args) {
     case 'session': return printData(await relayRequest(positional[0]==='list'?'GET':'POST','/api/sessions',positional[0]==='list'?undefined:{sessionId:requireValue(flagValue(flags,'session'),'--session is required'),action:positional[0]}),true);
     case 'actions': {
       const actions=JSON.parse(readInput(flags,positional,'actions','actions JSON'));
-      const result=await relayRequest('POST','/api/actions',{tabId:tabIdFrom(flags),actions,observe:flagValue(flags,'observe')||'snapshot',async:flagBool(flags,'async'),timeoutMs:flagValue(flags,'timeout')?Number(flagValue(flags,'timeout')):undefined,maxLength:flagValue(flags,'max-length')?Number(flagValue(flags,'max-length')):undefined,sessionId:flagValue(flags,'session')});
-      ensureOk(result,json);return printData(result,true);
+      const body={tabId:tabIdFrom(flags),actions,observe:flagValue(flags,'observe')||'snapshot',async:flagBool(flags,'async'),timeoutMs:flagValue(flags,'timeout')?Number(flagValue(flags,'timeout')):undefined,maxLength:flagValue(flags,'max-length')?Number(flagValue(flags,'max-length')):undefined,sessionId:flagValue(flags,'session')};
+      // A failed group arrives as an error that still carries the task and page.
+      const result=await relayRequest('POST','/api/actions',body).catch((err)=>{if(!json&&err.payload?.task)return err.payload;throw err;});
+      if(json){ensureOk(result,json);return printData(result,true);}
+      // Plain text: a JSON wall gets clipped by agent harnesses and read again.
+      if(!result.task){ensureOk(result,json);return printData(result,true);}
+      if(result.task.status==='queued'||result.task.status==='running')return printData(result,true);
+      console.log(actionsReport(result,flagValue(flags,'session')));
+      if(result.ok===false)process.exitCode=1;
+      return;
     }
     case 'task': {
       const id=requireValue(positional[0],'task id is required');
