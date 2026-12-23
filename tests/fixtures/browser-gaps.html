@@ -12,10 +12,12 @@ body{font:16px system-ui;max-width:950px;margin:24px}button,input,select,[conten
 <section data-case="trusted-checkbox"><label><input id="trusted-choice" type="checkbox"> Trusted choice</label></section>
 <section data-case="custom-checkbox"><div id="custom-choice" role="checkbox" aria-checked="false" tabindex="0" aria-label="Custom choice">Custom choice</div></section>
 <section data-case="disabled-option"><label>Availability <select id="availability"><option value="open">Open</option><option value="closed" disabled>Closed</option></select></label></section>
+<section data-case="labelled-select"><label>Plan <select id="plan"><option value="p-0">Free</option><option value="p-1">Pro</option><option value="a">Team</option><option value="b">Team</option></select></label></section>
 <section data-case="readonly"><label>Read only <input id="readonly" readonly value="unchanged"></label></section>
 <section data-case="richtext"><div id="rich" contenteditable="true" role="textbox" aria-label="Rich note">Old note</div></section>
 <section data-case="shadow-cover"><div class="stage"><div id="shadow-host"></div><div class="cover">Permanent cover</div></div></section>
 <section data-case="frame-cover"><div class="stage"><iframe title="Covered frame" src="/frame?covered=1"></iframe><div class="cover">Permanent cover</div></div></section>
+<section data-case="repeat"><button id="next">Next page</button><ul id="rows"></ul></section>
 <p role="status" id="result">Ready</p>
 <script>
 const $=s=>document.querySelector(s), name=new URL(location.href).searchParams.get('case')||'delayed-enabled';
@@ -35,4 +37,17 @@ $('#custom-choice').onclick=e=>{const b=e.currentTarget;b.setAttribute('aria-che
 $('#availability').onchange=e=>result('Selected='+e.target.value);$('#readonly').oninput=()=>result('Read only changed');
 $('#rich').oninput=e=>result('Rich='+e.target.innerText);
 $('#shadow-host').attachShadow({mode:'open'}).innerHTML='<button style="font:inherit;padding:12px" onclick="document.getElementById(\'result\').textContent=\'Shadow incorrectly clicked\'">Shadow covered action</button>';
+// ?on=N&do=X makes the Nth press of "Next page" do something other than page on.
+const query=new URL(location.href).searchParams, on=+query.get('on')||0; let pageNo=1;
+const draw=()=>$('#rows').innerHTML=`<li><a href="#row">Item ${pageNo}</a></li>`; draw();
+$('#next').onclick=()=>{
+  if(pageNo===on){const what=query.get('do');
+    if(what==='dialog'){$('#rows').insertAdjacentHTML('beforeend','<div role="dialog" aria-label="Offer">Join our list</div>');return}
+    if(what==='confirm'){result('confirm answered '+confirm('Delete everything?'));return}
+    if(what==='control'){pageNo++;draw();$('#rows').insertAdjacentHTML('beforeend','<li><input type="checkbox" aria-label="Accept"></li>');return}
+    if(what==='leave'){location.href=location.href.replace('127.0.0.1','localhost').replace(/localhost(?=.*localhost)/,'x');return}
+    if(what==='nothing')return;
+    if(what==='remove'){$('#next').remove();return}
+  }
+  pageNo++;draw();if(pageNo===6)$('#next').disabled=true};
 </script></html>
