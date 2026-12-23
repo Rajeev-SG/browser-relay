@@ -27,7 +27,7 @@ export async function write(route, ask, context) {
   return { text: json(r.text)?.text ?? null, ms: r.ms, cost: r.cost };
 }
 
-export const decisionBrain = (model, threshold, textRoute = ROUTES.latency) => () => ({
+export const decisionBrain = (model, threshold, textRoute = ROUTES.nitro) => () => ({
   fullPage: true,
   async decide({ goal, history, page, url, title }) {
     const q = questionsFor({ goal, url, title, snapshot: page, history });
@@ -60,14 +60,20 @@ export const decisionBrain = (model, threshold, textRoute = ROUTES.latency) => (
 });
 
 // Arm F: may answer with several actions for the page in front of it.
-const MANY = `\nWhen several actions on the CURRENT page are all certain (for example: tick the box it asks for, then click Next), reply with a JSON array of those objects, in order, on one line. They run one at a time and the rest are dropped if anything fails or a new page loads, so never list actions for a page you have not seen.`;
-const replies = (text) => { const m = text.match(/[[{].*[\]}]/s); if (!m) return null; try { return JSON.parse(m[0]); } catch { return null; } };
+const MANY = `\nYour reply is ALWAYS a JSON array. Put in it every action you are already certain of for the page in front of you, in order: filling or setting what the page asks for AND then clicking the button that moves on belong in the same array, for example [{"action":"check","ref":"R1","checked":true},{"action":"click","ref":"R2"}]. They run one at a time; the rest are dropped if anything fails or a new page loads, so never list actions for a page you have not seen. "done" and "ask" go alone. The goal already allows every step it plainly needs, including submitting, reserving or confirming; do not ask about those. Ask only for what the goal does not cover: a warning, a payment, a deletion or information you do not have.`;
+// Accept an array, one object, or objects without the brackets.
+const replies = (text) => {
+  const all = text.match(/\[.*\]/s);
+  if (all) try { return JSON.parse(all[0]); } catch {}
+  const each = (text.match(/\{[^{}]*\}/g) || []).map((o) => { try { return JSON.parse(o); } catch { return null; } });
+  return each.length && !each.includes(null) ? each : null;
+};
 
 export const lunaBrain = () => () => ({
   fullPage: true,
   async decide({ goal, history, page, url }) {
     const system = SYSTEM.replace("the page: the whole page the first time, afterwards only what changed (+ added, ~ changed, - removed)", "the page as it is now")
-      .replace("Reply with exactly one JSON object on one line and nothing else. One of:", "Reply with JSON on one line and nothing else. Each action is one of:")
+      .replace("Reply with exactly one JSON object on one line and nothing else. One of:", "Reply with a JSON array on one line and nothing else. Each action in it is one of:")
       .replace(" Take one action at a time.", "") + MANY;
     const r = await luna(system, `GOAL: ${goal}\nLAST STEPS:\n${history.slice(-5).join("\n") || "(none)"}\nPAGE (${url}):\n${page}`);
     return { d: replies(r.text), ms: r.ms, record: { firstMs: r.firstMs, cost: r.cost, inTok: r.inTok, cachedTok: r.cachedTok, outTok: r.outTok, reasonTok: r.reasonTok, reply: r.text } };
