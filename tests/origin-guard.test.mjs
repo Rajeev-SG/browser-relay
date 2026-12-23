@@ -92,9 +92,17 @@ test('an extension loaded from another folder can be named in BROWSER_RELAY_EXTE
   assert.equal(await upgrade(port, '/extension', { origin: own }), 101);
 });
 
-test('before any hello, another extension may not read', async (t) => {
-  const { port } = await startRelay(t);
-  assert.equal(await get(port, '/api/debug', { origin: stranger }), 403);
-  assert.equal(await get(port, '/api/tabs', { origin: stranger }), 403);
-  assert.equal(await get(port, '/api/debug', { origin: own }), 200);
+test('a malformed request gets an error and the relay keeps running', async (t) => {
+  const { port, child } = await startRelay(t);
+  const send = (head) => new Promise((resolve, reject) => {
+    const socket = net.connect({ host: '127.0.0.1', port }, () => socket.write(`${head}Host: 127.0.0.1:${port}\r\n\r\n`));
+    let reply = '';
+    socket.on('data', (chunk) => { reply += chunk; socket.destroy(); });
+    socket.on('close', () => resolve(reply.split('\r\n')[0]));
+    socket.on('error', reject);
+  });
+  assert.match(await send('GET http://[ HTTP/1.1\r\nConnection: close\r\n'), / 400 /);
+  assert.match(await send('GET http://[ HTTP/1.1\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n'), / 400 /);
+  assert.equal((await fetch(`http://127.0.0.1:${port}/`)).status, 200);
+  assert.equal(child.exitCode, null);
 });

@@ -1324,7 +1324,7 @@ function loggablePath(path) {
   return /^(\/[A-Za-z0-9_-]+)*\/?$/.test(path) ? path : "/";
 }
 
-const server = createServer(async (req, res) => {
+async function handleRequest(req, res) {
   const startNs = process.hrtime.bigint();
   if (!loopbackHost(req)) {
     LOG.warn("http.rejected", { method: req.method, code: "untrusted_host" });
@@ -1333,6 +1333,13 @@ const server = createServer(async (req, res) => {
   const url = new URL(req.url || "/", `http://${req.headers.host}`);
   const path = url.pathname;
   const loggedPath = loggablePath(path);
+
+  // Chrome sends no Origin on an extension's GET, but every browser request has
+  // Sec-Fetch-Site. Our extension reads only the health probe and /api/debug.
+  if (req.headers["sec-fetch-site"] && path !== "/" && path !== "/api/debug") {
+    LOG.warn("http.rejected", { method: req.method, path: loggedPath, code: "untrusted_origin" });
+    return errorResponse(res, 403, "Browser requests may not call the Browser Relay API", { code: "untrusted_origin" });
+  }
 
   if (path !== "/extension/status") {
     const remote = req.socket.remoteAddress || "unknown";
@@ -1498,6 +1505,15 @@ const server = createServer(async (req, res) => {
   }
 
   errorResponse(res, 404, "Not found");
+}
+
+// A request that cannot be handled gets an error; it must not end the process.
+const server = createServer((req, res) => {
+  handleRequest(req, res).catch(() => {
+    LOG.warn("http.rejected", { method: req.method, code: "invalid_request" });
+    if (res.headersSent) res.destroy();
+    else errorResponse(res, 400, "Invalid request", { code: "invalid_request" });
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -1617,8 +1633,9 @@ server.on("upgrade", (req, socket, head) => {
     LOG.warn("ws.rejected", { code: "untrusted_host" });
     socket.write("HTTP/1.1 403 Forbidden\r\n\r\n"); socket.destroy(); return;
   }
-  const url = new URL(req.url || "/", `http://${req.headers.host}`);
-  const pathname = url.pathname;
+  let pathname;
+  try { ({ pathname } = new URL(req.url || "/", `http://${req.headers.host}`)); }
+  catch { socket.write("HTTP/1.1 400 Bad Request\r\n\r\n"); socket.destroy(); return; }
 
   if (pathname === "/cdp") {
     // Browser pages cannot open an unrestricted debugger WebSocket via Origin.

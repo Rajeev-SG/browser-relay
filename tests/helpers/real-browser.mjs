@@ -33,8 +33,8 @@ export async function setupBrowser({
   viewport = { width: 1280, height: 1000 },
   fixtureFile = "automation.html",
   nativeVisibility = false,
-  // Folder holding the package (package.json, server/, extension/) to "install".
-  source = fileURLToPath(new URL("../../", import.meta.url)),
+  // Other unpacked extensions to load beside ours.
+  otherExtensions = [],
 } = {}) {
   const dir = await realpath(await mkdtemp(join(tmpdir(), "browser-relay-e2e-")));
   // Laid out like an npm install, so the relay accepts the extension beside it
@@ -85,7 +85,7 @@ export async function setupBrowser({
       ),
     );
   };
-  await install(source);
+  await install(fileURLToPath(new URL("../../", import.meta.url)));
   let relayLog = "";
   const startRelay = () => {
     const child = spawn(process.execPath, [join(pkg, "server/relay-server.js")], {
@@ -162,7 +162,7 @@ export async function setupBrowser({
       channel: "chromium",
       headless: !headed,
       viewport,
-      args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`],
+      args: [`--disable-extensions-except=${[ext, ...otherExtensions]}`, `--load-extension=${[ext, ...otherExtensions]}`],
     });
     // On install the extension opens its options page, which can take over the
     // blank tab. Let that finish first, or it interrupts our navigation.
@@ -173,9 +173,10 @@ export async function setupBrowser({
     });
     const page = context.pages()[0] || (await context.newPage());
     await page.goto(fixtureUrl);
+    const ours = (w) => w.url().endsWith("/background.js");
     const worker =
-      context.serviceWorkers()[0] ||
-      (await context.waitForEvent("serviceworker"));
+      context.serviceWorkers().find(ours) ||
+      (await context.waitForEvent("serviceworker", ours));
     const request = createTransport({
       url: `http://127.0.0.1:${port}`,
       remoteDeviceId: "",
@@ -194,7 +195,6 @@ export async function setupBrowser({
       tab: browser.tab(target.id),
       close,
       relay,
-      install,
       stopRelay,
       restartRelay,
       relayLog: () => relayLog,
