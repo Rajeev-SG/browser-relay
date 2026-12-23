@@ -2,7 +2,8 @@
 // No user settings, rules, hooks or MCP servers (those could reach the live
 // relay). Permissions are bypassed, as in daily use (an allowlist blocked the
 // skill's grouped-actions heredoc and slowed this arm); a hook refuses any
-// command that could reach a live relay.
+// command that names a live relay. The hook is a denylist, not a sandbox: every
+// command is also recorded so a run can be audited afterwards.
 import { spawn, execFileSync } from "node:child_process";
 import { chmodSync, cpSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { createInterface } from "node:readline";
@@ -17,7 +18,10 @@ export function runAgent({ relayEnv, goal, title, url, model = "claude-sonnet-5-
   mkdirSync(join(dir, "zsh"));
   cpSync(join(ROOT, "skills/browser-relay"), join(dir, ".claude/skills/browser-relay"), { recursive: true });
   const shim = join(dir, "bin/browser-relay");
-  writeFileSync(shim, `#!/bin/sh\nexec "${process.execPath}" "${join(ROOT, "server/cli.js")}" "$@"\n`);
+  // The bench relay is written into the shim, so clearing or overriding the
+  // environment cannot fall back to the default (live) port.
+  assertIsolated(relayEnv);
+  writeFileSync(shim, `#!/bin/sh\nBROWSER_RELAY_URL='${relayEnv.BROWSER_RELAY_URL}' BROWSER_RELAY_LOG_DIR='${relayEnv.BROWSER_RELAY_LOG_DIR}' exec "${process.execPath}" "${join(ROOT, "server/cli.js")}" "$@"\n`);
   chmodSync(shim, 0o755);
   const claude = execFileSync("/usr/bin/which", ["claude"]).toString().trim();
   const path = `${join(dir, "bin")}:/usr/bin:/bin:/usr/sbin:/sbin`;
@@ -30,7 +34,7 @@ export function runAgent({ relayEnv, goal, title, url, model = "claude-sonnet-5-
   assertIsolated(env);
   const prompt = `Use the browser-relay skill. The browser tab you need is already open (title "${title}", URL ${url}).\n\n${goal}`;
   const guard = join(dir, "guard.mjs");
-  writeFileSync(guard, `let s="";process.stdin.on("data",(d)=>s+=d).on("end",()=>{const c=String(JSON.parse(s).tool_input?.command??"");
+  writeFileSync(guard, `let s="";process.on("uncaughtException",()=>process.exit(2));process.stdin.on("data",(d)=>s+=d).on("end",()=>{const c=String(JSON.parse(s).tool_input?.command??"");
 if(/(^|[\\s;&|(\\/])relay(\\s|$)|1879[5-8]|BROWSER_RELAY|--remote|\\.local\\/bin|\\/opt\\/homebrew|server\\/cli\\.js/.test(c)){console.error("blocked by the pilot bench guard: "+c.slice(0,120));process.exit(2)}});`);
   const settings = { hooks: { PreToolUse: [{ matcher: "Bash", hooks: [{ type: "command", command: `"${process.execPath}" "${guard}"` }] }] } };
   const child = spawn(claude, [

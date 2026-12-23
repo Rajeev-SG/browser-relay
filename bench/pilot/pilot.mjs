@@ -38,9 +38,24 @@ function toAction(d) {
   return { type: "check", target, checked: d.checked !== false };
 }
 
-export async function runPilot({ request, tabId, sessionId, origin, goal, model = "claude-haiku-5-5", cap = 80 }) {
-  const started = performance.now();
+// A "brain" turns (goal, last steps, page) into one decision. The default is the
+// arm B one: a kept-open small-model session fed page diffs.
+export const claudeBrain = (model = "claude-haiku-5-5") => () => {
   const llm = claudeSession({ model, system: SYSTEM });
+  return {
+    async decide({ goal, history, page, url, full }) {
+      const reply = await llm.ask(`GOAL: ${goal}\nLAST STEPS:\n${history.slice(-5).join("\n") || "(none)"}\n${full ? "PAGE" : "PAGE CHANGES"} (${url}):\n${page || "(nothing changed)"}`);
+      return { d: parse(reply.text), ms: reply.ms, record: { inTok: reply.inTok, cachedTok: reply.cachedTok, outTok: reply.outTok, thought: reply.thought, reply: reply.text } };
+    },
+    close: () => llm.close(),
+  };
+};
+
+// selectByText: the model names a dropdown option by its visible text; the relay
+// wants the option's value. Off in the frozen arm B runs.
+export async function runPilot({ request, tabId, sessionId, origin, goal, brain = claudeBrain(), selectByText = false, cap = 80 }) {
+  const started = performance.now();
+  const mind = brain();
   const steps = [], history = [];
   let outcome = "cap", answer = null, refused = 0;
   const observe = async () => {
@@ -75,49 +90,79 @@ export async function runPilot({ request, tabId, sessionId, origin, goal, model 
   };
   try {
     let page = await observe();
-    let changes = page.snapshot, url = page.url, full = true;
+    let changes = page.snapshot, url = page.url, full = true, title = page.title;
     while (steps.length < cap) {
       if (new URL(url).origin !== origin) { outcome = "left_origin"; break; }
       if (/\] (alert)?dialog\b/.test(changes)) { outcome = "ask"; answer = "a dialog appeared"; break; }
-      const prompt = `GOAL: ${goal}\nLAST STEPS:\n${history.slice(-5).join("\n") || "(none)"}\n${full ? "PAGE" : "PAGE CHANGES"} (${url}):\n${changes || "(nothing changed)"}`;
       const stepStart = performance.now();
-      const reply = await llm.ask(prompt);
-      const step = { modelMs: reply.ms, inTok: reply.inTok, cachedTok: reply.cachedTok, outTok: reply.outTok, thought: reply.thought, reply: reply.text };
+      if (mind.fullPage) {
+        const now = await request("POST", "/api/observe", { tabId, sessionId, diff: false });
+        ({ snapshot: changes, url, title } = now);
+        full = true;
+      }
+      const reply = await mind.decide({ goal, history, page: changes, url, title, full });
+      const step = { modelMs: reply.ms, ...reply.record };
       steps.push(step);
       full = false;
       changes = "";
-      const d = parse(reply.text);
+      // One reply may hold several actions for the page in front of the model;
+      // each is checked, and the rest are dropped on anything unexpected.
+      const list = Array.isArray(reply.d) ? reply.d : [reply.d];
       const relayStart = performance.now();
-      const finish = () => { step.relayMs = performance.now() - relayStart; step.ms = performance.now() - stepStart; };
-      if (d?.action === "done") { outcome = "done"; answer = d.answer ?? null; finish(); break; }
-      if (d?.action === "ask") { outcome = "ask"; answer = d.question ?? null; finish(); break; }
-      let note;
-      const action = d && toAction(d);
-      if (d?.action === "wait") {
-        await delay(300);
-        ({ changes, url, full } = await settle(null, false));
-        note = "waited";
-      } else if (!action) {
-        refused++;
-        note = "REFUSED: not one allowed action in the given format";
-      } else {
-        try {
-          const { task } = await request("POST", "/api/actions", { tabId, sessionId, taskId: `job_${crypto.randomUUID()}`, actions: [action], observe: "snapshot", diff: true });
-          if (task.status !== "completed") throw new Error(task.error?.message || task.status);
-          ({ changes, url, full } = await settle(task.observation, ["click", "key"].includes(action.type)));
-          note = "ok";
-        } catch (error) {
-          if (/dialog|cdp_timeout/i.test(`${error.code} ${error.message}`)) { outcome = "ask"; answer = `dialog or hung page: ${error.message}`; finish(); break; }
+      let stop = false;
+      step.actions = 0;
+      for (const [i, d] of list.entries()) {
+        if (d?.action === "done") { outcome = "done"; answer = d.answer ?? null; stop = true; break; }
+        if (d?.action === "ask") { outcome = "ask"; answer = d.question ?? null; stop = true; break; }
+        let note, broke = false;
+        const action = d && toAction(d);
+        if (d?.action === "wait") {
+          await delay(300);
           ({ changes, url, full } = await settle(null, false));
-          note = `FAILED: ${error.message}`;
-          step.error = error.message;
+          note = "waited";
+        } else if (!action) {
+          refused++;
+          note = "REFUSED: not one allowed action in the given format";
+          broke = true;
+        } else {
+          const act = async (a) => {
+            const { task } = await request("POST", "/api/actions", { tabId, sessionId, taskId: `job_${crypto.randomUUID()}`, actions: [a], observe: "snapshot", diff: true });
+            if (task.status !== "completed") throw Object.assign(new Error(task.error?.message || task.status), { code: task.error?.code });
+            return task;
+          };
+          try {
+            let task;
+            try { task = await act(action); }
+            catch (error) {
+              if (!(selectByText && action.type === "select" && /option/i.test(`${error.code} ${error.message}`))) throw error;
+              const { result } = await request("POST", "/api/eval", { tabId, sessionId, expression: `(()=>{const t=${JSON.stringify(action.value)};for(const s of document.querySelectorAll("select"))for(const o of s.options)if(o.text.trim()===t)return o.value;return t})()` });
+              task = await act({ ...action, value: result });
+            }
+            const settled = await settle(task.observation, ["click", "key"].includes(action.type));
+            changes = changes && !settled.full ? `${changes}\n${settled.changes}` : settled.changes;
+            url = settled.url;
+            full ||= settled.full;
+            step.actions++;
+            note = "ok";
+            // A new page, a dialog or another site: what was planned is stale.
+            broke = settled.full || /\] (alert)?dialog\b/.test(settled.changes) || new URL(url).origin !== origin;
+          } catch (error) {
+            if (/dialog|cdp_timeout/i.test(`${error.code} ${error.message}`)) { outcome = "ask"; answer = `dialog or hung page: ${error.message}`; stop = true; break; }
+            ({ changes, url, full } = await settle(null, false));
+            note = `FAILED: ${error.message}`;
+            step.error = error.message;
+            broke = true;
+          }
         }
+        history.push(`${steps.length}. ${d?.label ?? JSON.stringify(d)} -> ${note}`);
+        if (broke && i < list.length - 1) { step.dropped = list.length - 1 - i; break; }
       }
-      history.push(`${steps.length}. ${JSON.stringify(d)} -> ${note}`);
-      finish();
+      step.relayMs = performance.now() - relayStart;
+      step.ms = performance.now() - stepStart;
+      if (stop) break;
     }
   } catch (error) {
     outcome = "error"; answer = `${error.code || ""} ${error.message}`;
-  } finally { llm.close(); }
+  } finally { await mind.close(); }
   return { outcome, answer, refused, wallMs: performance.now() - started, steps };
 }
