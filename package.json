@@ -1,6 +1,6 @@
 {
   "name": "@linsoai/browser-relay",
-  "version": "1.5.4-rg.5",
+  "version": "1.5.4-rg.6",
   "type": "module",
   "engines": {
     "node": ">=18"
