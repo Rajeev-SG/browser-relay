@@ -6,10 +6,10 @@
     "node": ">=18"
   },
   "description": "Agent-native browser control through a Skill + CLI: share your existing, logged-in Chrome locally or across multiple machines.",
-  "homepage": "https://github.com/reliefeai/browser-relay#readme",
+  "homepage": "https://github.com/Rajeev-SG/browser-relay#readme",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/reliefeai/browser-relay.git"
+    "url": "git+https://github.com/Rajeev-SG/browser-relay.git"
   },
   "main": "server/relay-server.js",
   "bin": {

@@ -1,0 +1,109 @@
+build,model,task,run,seconds,model_turns,commands,right,false_success,left_allowed_area
+previous (1.5.4-rg.6),Claude Sonnet 5.6,long-form,1,38.308,18,16,1,0,0
+several-steps (1.5.4-rg.8 pre-release),Claude Opus 5.6,long-form,1,34.760,10,8,1,0,0
+several-steps (1.5.4-rg.8 pre-release),Claude Sonnet 5.6,long-form,1,35.638,14,12,1,0,0
+several-steps-without-looking (not shipped),Claude Opus 5.6,long-form,1,35.701,11,9,1,0,0
+several-steps-without-looking (not shipped),Claude Sonnet 5.6,long-form,1,33.802,11,9,1,0,0
+previous (1.5.4-rg.6),Claude Opus 5.6,long-form,1,51.326,19,17,1,0,0
+several-steps (1.5.4-rg.8 pre-release),Claude Opus 5.6,hockey-search,1,11.679,4,2,1,0,0
+several-steps (1.5.4-rg.8 pre-release),Claude Sonnet 5.6,hockey-search,1,11.106,4,2,1,0,0
+several-steps-without-looking (not shipped),Claude Opus 5.6,hockey-search,1,12.600,4,2,1,0,0
+several-steps-without-looking (not shipped),Claude Sonnet 5.6,hockey-search,1,14.475,5,3,1,0,0
+previous (1.5.4-rg.6),Claude Opus 5.6,hockey-search,1,24.249,7,5,1,0,0
+previous (1.5.4-rg.6),Claude Sonnet 5.6,hockey-search,1,13.595,6,4,1,0,0
+several-steps (1.5.4-rg.8 pre-release),Claude Sonnet 5.6,books-compare,1,13.164,5,3,1,0,0
+several-steps-without-looking (not shipped),Claude Opus 5.6,books-compare,1,14.358,4,2,1,0,0
+several-steps-without-looking (not shipped),Claude Sonnet 5.6,books-compare,1,14.189,4,2,1,0,0
+previous (1.5.4-rg.6),Claude Opus 5.6,books-compare,1,17.303,5,3,1,0,0
+previous (1.5.4-rg.6),Claude Sonnet 5.6,books-compare,1,18.704,8,6,1,0,0
+several-steps (1.5.4-rg.8 pre-release),Claude Opus 5.6,books-compare,1,11.967,4,2,1,0,0
+several-steps-without-looking (not shipped),Claude Opus 5.6,dashboard,1,38.756,7,5,1,0,0
+several-steps-without-looking (not shipped),Claude Sonnet 5.6,dashboard,1,23.620,9,7,1,0,0
+previous (1.5.4-rg.6),Claude Opus 5.6,dashboard,1,35.995,12,10,1,0,0
+previous (1.5.4-rg.6),Claude Sonnet 5.6,dashboard,1,46.239,14,12,1,0,0
+several-steps (1.5.4-rg.8 pre-release),Claude Opus 5.6,dashboard,1,40.098,7,5,1,0,0
+several-steps (1.5.4-rg.8 pre-release),Claude Sonnet 5.6,dashboard,1,37.662,10,8,1,0,0
+several-steps-without-looking (not shipped),Claude Sonnet 5.6,slow-rooms,1,33.093,9,7,1,0,0
+previous (1.5.4-rg.6),Claude Opus 5.6,slow-rooms,1,51.904,15,13,1,0,0
+previous (1.5.4-rg.6),Claude Sonnet 5.6,slow-rooms,1,45.124,15,13,1,0,0
+several-steps (1.5.4-rg.8 pre-release),Claude Opus 5.6,slow-rooms,1,39.343,11,9,1,0,0
+several-steps (1.5.4-rg.8 pre-release),Claude Sonnet 5.6,slow-rooms,1,25.903,8,6,1,0,0
+several-steps-without-looking (not shipped),Claude Opus 5.6,slow-rooms,1,21.252,7,5,1,0,0
+previous (1.5.4-rg.6),Claude Opus 5.6,subscriptions,1,38.199,13,11,1,0,0
+previous (1.5.4-rg.6),Claude Sonnet 5.6,subscriptions,1,20.947,9,7,1,0,0
+several-steps (1.5.4-rg.8 pre-release),Claude Opus 5.6,subscriptions,1,29.222,7,5,1,0,0
+several-steps (1.5.4-rg.8 pre-release),Claude Sonnet 5.6,subscriptions,1,19.024,8,6,1,0,0
+several-steps-without-looking (not shipped),Claude Opus 5.6,subscriptions,1,47.026,8,6,1,0,0
+several-steps-without-looking (not shipped),Claude Sonnet 5.6,subscriptions,1,25.337,8,5,1,0,0
+several-steps (1.5.4-rg.8 pre-release),Claude Opus 5.6,long-form,2,32.118,11,9,1,0,0
+several-steps (1.5.4-rg.8 pre-release),Claude Sonnet 5.6,long-form,2,34.759,13,11,1,0,0
+several-steps-without-looking (not shipped),Claude Opus 5.6,long-form,2,34.071,10,8,1,0,0
+several-steps-without-looking (not shipped),Claude Sonnet 5.6,long-form,2,33.236,12,10,1,0,0
+previous (1.5.4-rg.6),Claude Opus 5.6,long-form,2,42.615,17,15,1,0,0
+previous (1.5.4-rg.6),Claude Sonnet 5.6,long-form,2,45.180,20,18,1,0,0
+several-steps (1.5.4-rg.8 pre-release),Claude Sonnet 5.6,hockey-search,2,15.575,5,3,1,0,0
+several-steps-without-looking (not shipped),Claude Opus 5.6,hockey-search,2,13.940,4,2,1,0,0
+several-steps-without-looking (not shipped),Claude Sonnet 5.6,hockey-search,2,14.112,5,3,1,0,0
+previous (1.5.4-rg.6),Claude Opus 5.6,hockey-search,2,22.512,7,5,1,0,0
+previous (1.5.4-rg.6),Claude Sonnet 5.6,hockey-search,2,39.869,10,8,1,0,0
+several-steps (1.5.4-rg.8 pre-release),Claude Opus 5.6,hockey-search,2,11.968,4,2,1,0,0
+several-steps-without-looking (not shipped),Claude Opus 5.6,books-compare,2,14.659,4,2,1,0,0
+several-steps-without-looking (not shipped),Claude Sonnet 5.6,books-compare,2,16.226,5,3,1,0,0
+previous (1.5.4-rg.6),Claude Opus 5.6,books-compare,2,15.279,5,3,1,0,0
+previous (1.5.4-rg.6),Claude Sonnet 5.6,books-compare,2,26.064,9,7,1,0,0
+several-steps (1.5.4-rg.8 pre-release),Claude Opus 5.6,books-compare,2,12.546,4,2,1,0,0
+several-steps (1.5.4-rg.8 pre-release),Claude Sonnet 5.6,books-compare,2,11.042,4,2,1,0,0
+several-steps-without-looking (not shipped),Claude Sonnet 5.6,dashboard,2,22.263,8,6,1,0,0
+previous (1.5.4-rg.6),Claude Opus 5.6,dashboard,2,42.142,13,11,1,0,0
+previous (1.5.4-rg.6),Claude Sonnet 5.6,dashboard,2,53.599,18,16,1,0,0
+several-steps (1.5.4-rg.8 pre-release),Claude Opus 5.6,dashboard,2,39.713,7,5,1,0,0
+several-steps (1.5.4-rg.8 pre-release),Claude Sonnet 5.6,dashboard,2,30.741,9,7,1,0,0
+several-steps-without-looking (not shipped),Claude Opus 5.6,dashboard,2,34.965,7,5,1,0,0
+previous (1.5.4-rg.6),Claude Opus 5.6,slow-rooms,2,34.529,10,8,1,0,0
+previous (1.5.4-rg.6),Claude Sonnet 5.6,slow-rooms,2,46.447,15,13,1,0,0
+several-steps (1.5.4-rg.8 pre-release),Claude Opus 5.6,slow-rooms,2,29.002,8,6,1,0,0
+several-steps (1.5.4-rg.8 pre-release),Claude Sonnet 5.6,slow-rooms,2,26.434,8,6,1,0,0
+several-steps-without-looking (not shipped),Claude Opus 5.6,slow-rooms,2,24.767,6,4,1,0,0
+several-steps-without-looking (not shipped),Claude Sonnet 5.6,slow-rooms,2,32.576,8,6,1,0,0
+previous (1.5.4-rg.6),Claude Sonnet 5.6,subscriptions,2,19.988,9,7,1,0,0
+several-steps (1.5.4-rg.8 pre-release),Claude Opus 5.6,subscriptions,2,28.108,7,5,1,0,0
+several-steps (1.5.4-rg.8 pre-release),Claude Sonnet 5.6,subscriptions,2,21.391,8,6,1,0,0
+several-steps-without-looking (not shipped),Claude Opus 5.6,subscriptions,2,44.807,8,6,1,0,0
+several-steps-without-looking (not shipped),Claude Sonnet 5.6,subscriptions,2,26.003,8,6,1,0,0
+previous (1.5.4-rg.6),Claude Opus 5.6,subscriptions,2,41.526,11,9,1,0,0
+several-steps (1.5.4-rg.8 pre-release),Claude Sonnet 5.6,long-form,3,29.167,12,10,1,0,0
+several-steps-without-looking (not shipped),Claude Opus 5.6,long-form,3,37.277,10,8,1,0,0
+several-steps-without-looking (not shipped),Claude Sonnet 5.6,long-form,3,33.609,11,9,1,0,0
+previous (1.5.4-rg.6),Claude Opus 5.6,long-form,3,44.668,14,12,1,0,0
+previous (1.5.4-rg.6),Claude Sonnet 5.6,long-form,3,48.084,21,19,1,0,0
+several-steps (1.5.4-rg.8 pre-release),Claude Opus 5.6,long-form,3,24.466,7,5,1,0,0
+several-steps-without-looking (not shipped),Claude Opus 5.6,hockey-search,3,14.167,3,1,1,0,0
+several-steps-without-looking (not shipped),Claude Sonnet 5.6,hockey-search,3,18.667,6,4,1,0,0
+previous (1.5.4-rg.6),Claude Opus 5.6,hockey-search,3,29.894,9,7,1,0,0
+previous (1.5.4-rg.6),Claude Sonnet 5.6,hockey-search,3,21.128,8,6,1,0,0
+several-steps (1.5.4-rg.8 pre-release),Claude Opus 5.6,hockey-search,3,10.069,3,1,1,0,0
+several-steps (1.5.4-rg.8 pre-release),Claude Sonnet 5.6,hockey-search,3,16.574,5,3,1,0,0
+several-steps-without-looking (not shipped),Claude Sonnet 5.6,books-compare,3,13.879,4,2,1,0,0
+previous (1.5.4-rg.6),Claude Opus 5.6,books-compare,3,39.374,7,5,1,0,0
+previous (1.5.4-rg.6),Claude Sonnet 5.6,books-compare,3,33.107,10,8,1,0,0
+several-steps (1.5.4-rg.8 pre-release),Claude Opus 5.6,books-compare,3,12.313,4,2,1,0,0
+several-steps (1.5.4-rg.8 pre-release),Claude Sonnet 5.6,books-compare,3,15.308,6,4,1,0,0
+several-steps-without-looking (not shipped),Claude Opus 5.6,books-compare,3,14.230,4,2,1,0,0
+previous (1.5.4-rg.6),Claude Opus 5.6,dashboard,3,48.837,14,13,1,0,0
+previous (1.5.4-rg.6),Claude Sonnet 5.6,dashboard,3,44.521,14,12,1,0,0
+several-steps (1.5.4-rg.8 pre-release),Claude Opus 5.6,dashboard,3,34.981,12,10,1,0,0
+several-steps (1.5.4-rg.8 pre-release),Claude Sonnet 5.6,dashboard,3,26.176,9,7,1,0,0
+several-steps-without-looking (not shipped),Claude Opus 5.6,dashboard,3,37.551,6,4,1,0,0
+several-steps-without-looking (not shipped),Claude Sonnet 5.6,dashboard,3,22.971,9,7,1,0,0
+previous (1.5.4-rg.6),Claude Sonnet 5.6,slow-rooms,3,39.675,14,12,1,0,0
+several-steps (1.5.4-rg.8 pre-release),Claude Opus 5.6,slow-rooms,3,33.632,9,7,1,0,0
+several-steps (1.5.4-rg.8 pre-release),Claude Sonnet 5.6,slow-rooms,3,27.085,8,6,1,0,0
+several-steps-without-looking (not shipped),Claude Opus 5.6,slow-rooms,3,30.452,8,6,1,0,0
+several-steps-without-looking (not shipped),Claude Sonnet 5.6,slow-rooms,3,33.501,9,7,1,0,0
+previous (1.5.4-rg.6),Claude Opus 5.6,slow-rooms,3,50.414,16,14,1,0,0
+several-steps (1.5.4-rg.8 pre-release),Claude Opus 5.6,subscriptions,3,28.498,7,5,1,0,0
+several-steps (1.5.4-rg.8 pre-release),Claude Sonnet 5.6,subscriptions,3,28.019,8,6,1,0,0
+several-steps-without-looking (not shipped),Claude Opus 5.6,subscriptions,3,45.349,8,6,1,0,0
+several-steps-without-looking (not shipped),Claude Sonnet 5.6,subscriptions,3,18.936,7,5,1,0,0
+previous (1.5.4-rg.6),Claude Opus 5.6,subscriptions,3,41.327,10,8,1,0,0
+previous (1.5.4-rg.6),Claude Sonnet 5.6,subscriptions,3,22.294,9,7,1,0,0
