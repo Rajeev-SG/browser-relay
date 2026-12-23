@@ -1,0 +1,12 @@
+operation,samples,first_fork_build_ms,later_build_ms,times_faster
+click,78,12.02,2.38,5.05
+"grouped click, page returned",30,50.97,5.75,8.86
+observe the page,30,38.78,4.27,9.08
+notice an awaited element,78,47.42,1.83,25.91
+grouped click in a background tab,12,979.3,6.22,157.44
+screenshot,78,71.94,49.79,1.44
+full-page screenshot,78,174.01,124.28,1.40
+click from the command line,78,54.98,32.32,1.70
+read from the command line,30,77.26,34.98,2.21
+navigate to a page,30,510.96,510.8,1.00
+open and close a tab,12,12.13,11.68,1.04

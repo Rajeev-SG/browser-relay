@@ -1,3 +1,5 @@
+> 本文是上游 [reliefeai/browser-relay](https://github.com/reliefeai/browser-relay) 的使用说明。本分支的内容见 [英文 README](../README.md)；下面的 npm 安装命令装的是上游版本，不是本分支。
+
 <p align="center">
   <img src="../extension/icons/icon128.png" width="96" height="96" alt="Browser Relay logo">
 </p>
