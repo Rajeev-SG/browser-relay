@@ -45,6 +45,21 @@ test("repeat an action until something happens", { skip: process.env.BROWSER_REL
     assert.equal(await page.locator("#result").textContent(), "confirm answered false");
     assert.equal(await page.evaluate(() => "__brRepeat" in window || !String(window.confirm).includes("native code")), false);
   });
+  await t.test("a safety stop ends the action group", async () => {
+    await page.goto(`${env.fixtureUrl}?case=repeat&on=2&do=dialog`);
+    await assert.rejects(async () => {
+      const task = await tab.act([{ type: "repeat", action: { type: "click", target: next } }, { type: "click", target: next }]);
+      if (task.status !== "completed") throw new Error(task.error.message);
+    }, /later actions were not run/);
+  });
+  await t.test("cancelled midway still restores the page's dialogs", async () => {
+    await page.goto(`${env.fixtureUrl}?case=repeat&on=1&do=nothing`);
+    await assert.rejects(async () => {
+      const task = await tab.act([{ type: "repeat", action: { type: "click", target: next } }], { timeoutMs: 500 });
+      if (task.status !== "completed") throw new Error(task.error.code);
+    });
+    await page.waitForFunction(() => !("__brRepeat" in window) && String(window.confirm).includes("native code"), null, { timeout: 5000 });
+  });
   await t.test("refs are refused", async () => {
     await assert.rejects(async () => {
       const task = await tab.act([{ type: "repeat", action: { type: "click", target: { ref: "e1_1" } } }]);

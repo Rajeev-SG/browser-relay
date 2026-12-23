@@ -1585,6 +1585,10 @@ export function createAutomation({
         }
         if (repeated >= maxSteps) return done("limit");
         if (Date.now() >= deadline) return done("timeout");
+        // The page may have moved during those lookups: check the site again
+        // immediately before dispatching.
+        const href = await evaluate(tabId, "location.href");
+        if (!onSite(href)) return done("left_site", { url: href });
         try {
           await perform(tabId, step, signal);
         } catch (error) {
@@ -1605,7 +1609,9 @@ export function createAutomation({
         before = after;
       }
     } finally {
-      await evaluate(tabId, repeatCleanup).catch(() => {});
+      // Raw send, like releaseInputs: a cancelled task must still give the
+      // page its own dialog functions back.
+      await send(tabId, "Runtime.evaluate", { expression: repeatCleanup, returnByValue: true }).catch(() => {});
     }
   }
   async function perform(tabId, action, signal) {
@@ -2876,6 +2882,11 @@ export function createAutomation({
                   ...result,
                 });
                 job.currentAction = undefined;
+                // A repeat that stopped short of what it was for must not be
+                // followed by actions that assume it got there.
+                if (action.type === "repeat" && index < body.actions.length - 1 && result.stoppedBecause !== "until" &&
+                  (action.until || !["disabled", "gone", "limit"].includes(result.stoppedBecause)))
+                  fail("repeat_stopped", `repeat stopped (${result.stoppedBecause}) after ${result.repeated} steps; later actions were not run`, 409);
               }
             }
             state(tabId).generation++;

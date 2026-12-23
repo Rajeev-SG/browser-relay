@@ -101,7 +101,9 @@ Without a top-level main it reads the whole document, even if a child frame has 
   (off the starting origin, or `expectUrl`), `dialog` (native ones are cancelled), `new_control`
   (a kind of control not on the first page; `onNewControl:"continue"` ignores it), `no_change`,
   `limit`, `timeout` (`timeoutMs`, default 15000), `action_failed`. Only `until` means the goal
-  was reached: check the page for any other reason. Checks cover the main frame.
+  was reached: check the page for any other reason. Actions listed after a `repeat`
+  run only if it ended `until` (or, with no `until`, `disabled`, `gone` or `limit`);
+  otherwise the task fails with `repeat_stopped`. Checks cover the main frame.
 - `select`: `target`, `value` string or array. Each is an option value or, when no
   value matches, the label shown to the user (`option_ambiguous` if several
   different options share it). Disabled options
