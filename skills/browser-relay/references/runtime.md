@@ -94,6 +94,14 @@ Without a top-level main it reads the whole document, even if a child frame has 
 - `drag`: starting `x,y`, `to:{x,y}` or `path:[{x,y},...]`; optional screenshotId.
 - `fill`, `type`: `text`, optional `target`; fill requires a target. `clear:true`
   selects existing text. `submit:true` presses Enter after typing.
+- `repeat` — do one `click`, `key` or `scroll` until something happens, in one call:
+  `{type:"repeat", action:{type:"click", target:{role:"link", name:"Next"}}, until:{target:{role:"link", name:"Widget 42"}}, maxSteps:30}`.
+  `until.state` is `visible` (default) or `hidden`. Targets must be role/name or selector, not refs.
+  The result has `repeated` and `stoppedBecause`: `until`, `disabled`, `gone`, `left_site`
+  (off the starting origin, or `expectUrl`), `dialog` (native ones are cancelled), `new_control`
+  (a kind of control not on the first page; `onNewControl:"continue"` ignores it), `no_change`,
+  `limit`, `timeout` (`timeoutMs`, default 15000), `action_failed`. Only `until` means the goal
+  was reached: check the page for any other reason. Checks cover the main frame.
 - `select`: `target`, `value` string or array. Each is an option value or, when no
   value matches, the label shown to the user (`option_ambiguous` if several
   different options share it). Disabled options

@@ -16,6 +16,7 @@ const result = spawnSync(
     "tests/browser-speed.test.mjs",
     "tests/browser-direct.test.mjs",
     "tests/browser-select-label.test.mjs",
+  "tests/browser-repeat.test.mjs",
   ],
   { stdio: "inherit", env: { ...process.env, BROWSER_RELAY_E2E: "1" } },
 );

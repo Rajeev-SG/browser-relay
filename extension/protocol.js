@@ -40,6 +40,8 @@ export const FEATURES = [
   "expect-url",
   // Several CDP commands for one tab, run in order from a single message.
   "cdp-sequence",
+  "select-label",
+  "repeat-until",
 ];
 export const isAutomationPath = (path) =>
   [
