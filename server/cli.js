@@ -1298,6 +1298,10 @@ async function relayRequest(method, path, body, options = {}) {
   }
 }
 
+function cutNotice(o, session) {
+  return `CUT: ${o.totalCharacters - o.end} more characters. Get them: browser-relay read --tab <id>${session ? ` --session ${session}` : ""} --cursor ${o.nextCursor}`;
+}
+
 function actionsReport(result, session) {
   const { task } = result;
   const lines = [];
@@ -1315,7 +1319,7 @@ function actionsReport(result, session) {
   lines.push(o.title, o.url);
   for (const w of o.warnings || []) if (w.code !== "background_tab") lines.push(`Warning: ${w.message}`);
   lines.push(o.diff ? "Changed since your last view (+ new, ~ changed, - gone):" : "Page:", o.snapshot);
-  if (o.nextCursor) lines.push(`CUT: ${o.totalCharacters - o.end} more characters. Get them: browser-relay read --tab <id>${session ? ` --session ${session}` : ""} --cursor ${o.nextCursor}`);
+  if (o.nextCursor) lines.push(cutNotice(o, session));
   if (o.controls !== undefined) lines.push("Controls on the page now:", o.controls);
   return lines.join("\n");
 }
@@ -1422,6 +1426,8 @@ async function browserApiCommand(cmd, args) {
       ensureOk(result,json);
       if(json)return printData(result,true);
       if(result.snapshot!==undefined)console.log(`${result.title}\n${result.url}\n${result.snapshot}`);
+      // Say so when the page is cut, and how to get the rest.
+      if(result.nextCursor)console.log(cutNotice(result,flagValue(flags,'session')));
       const shot=result.screenshot || (result.format==='png'?result:null);
       if(shot){const dest=flagValue(flags,'output');if(!dest)throw new Error('Use --output <png> or --json for image observations');writeFileSync(dest,Buffer.from(shot.data,'base64'));const {data,...metadata}=shot;console.log(`Saved screenshot: ${dest}`);printData(metadata,true)}
       if(result.truncated)console.log(`\n[More content: ${result.nextCursor ? '--cursor '+result.nextCursor : 'select a smaller subtree with --ref'}]`);
