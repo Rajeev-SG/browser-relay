@@ -5,6 +5,8 @@ import { elementsOf, read, RULES } from "../pilot/decide.mjs";
 import { chat, decide } from "./or.mjs";
 
 export const TYPIST = { model: "deepseek/deepseek-v4.1-flash", tag: "together" };
+// FULL_PAGE=1 is the labelled extra run made after scoring; unset, as scored.
+const TEXT_LIMIT = process.env.FULL_PAGE ? 120000 : 30000;
 const MAX_OPTIONS = 250; // the decision endpoints take at most 255
 const CLICKABLE = ["button", "link", "checkbox", "radio", "switch", "tab", "menuitem", "DisclosureTriangle", "combobox"];
 const TYPABLE = ["textbox", "searchbox", "spinbutton", "combobox"];
@@ -46,7 +48,7 @@ function questionsFor({ goal, url, title, snapshot, history, repeatUntil }) {
     if (entries.length <= MAX_OPTIONS) questions[`${k}_target`] = ask(k, criteria);
     else split[k] = chunk(entries).map((part, i) => { questions[`${k}_target_${i}`] = ask(k, part); return `${k}_target_${i}`; });
   }
-  const state = { page: { url, title, text: text.slice(0, 30000) }, elements: elements.slice(0, 600).map(describe), recent_actions: history.slice(-6) };
+  const state = { page: { url, title, text: text.slice(0, TEXT_LIMIT) }, elements: elements.slice(0, 600).map(describe), recent_actions: history.slice(-6) };
   return { state, questions, elements, targets, split };
 }
 

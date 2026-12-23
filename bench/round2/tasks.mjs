@@ -63,7 +63,8 @@ export const TASKS = [
     // Each range must follow its own board's name.
     matches: (answer, want) => {
       const a = range(answer);
-      const after = (name) => { const i = a.indexOf(name); return i < 0 ? "" : a.slice(i + name.length).match(/\d+(\.\d+)?-\d+(\.\d+)?/)?.[0]; };
+      // The last place a range directly follows the name (checker corrected after scoring).
+      const after = (name) => [...a.matchAll(new RegExp(`${name}[^\\d]{0,15}(\\d+(?:\\.\\d+)?-\\d+(?:\\.\\d+)?)`, "g"))].at(-1)?.[1];
       return after("esp32") === want.esp32 && after("33 iot") === want.iot;
     },
   },

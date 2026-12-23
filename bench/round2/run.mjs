@@ -16,7 +16,9 @@ const RESULTS = fileURLToPath(new URL("results/", import.meta.url));
 mkdirSync(RESULTS, { recursive: true });
 const [mode, armArg, taskArg] = process.argv.slice(2);
 const practice = mode === "practice";
-const file = `${RESULTS}${practice ? "practice" : "runs"}.jsonl`;
+// "after-fix <task>": pilots only, one task, kept apart from the scored runs.
+const afterFix = mode === "after-fix";
+const file = `${RESULTS}${practice ? "practice" : afterFix ? "after-fix" : "runs"}.jsonl`;
 const rows = existsSync(file) ? readFileSync(file, "utf8").trim().split("\n").filter(Boolean).map(JSON.parse) : [];
 const done = new Set(rows.map((r) => `${r.arm}|${r.task}|${r.run}`));
 
@@ -25,7 +27,8 @@ const done = new Set(rows.map((r) => `${r.arm}|${r.task}|${r.run}`));
 const schedule = [];
 if (practice) schedule.push({ arm: armArg, task: PRACTICE.find((t) => t.id === taskArg), run: rows.length + 1 });
 else for (let run = 1; run <= 5; run++) for (const [t, task] of TASKS.entries()) {
-  const arms = [...(run <= 3 ? ["A"] : []), "G1", "G2", "G3"];
+  if (afterFix && task.id !== armArg) continue;
+  const arms = [...(run <= 3 && !afterFix ? ["A"] : []), "G1", "G2", "G3"];
   for (let i = 0; i < arms.length; i++) schedule.push({ arm: arms[(i + run + t) % arms.length], task, run });
 }
 
