@@ -11,7 +11,10 @@ const RESULTS = fileURLToPath(new URL("results/", import.meta.url));
 mkdirSync(RESULTS, { recursive: true });
 const [mode, armArg, taskArg] = process.argv.slice(2);
 const practice = mode === "practice";
-const file = `${RESULTS}${practice ? "practice" : "runs"}.jsonl`;
+// "clean": the second pass. Same frozen tasks, but a fresh relay and browser for
+// every run, so a session name used in one run is not refused in the next.
+const clean = mode === "clean";
+const file = `${RESULTS}${practice ? "practice" : clean ? "runs-clean" : "runs"}.jsonl`;
 const rows = existsSync(file) ? readFileSync(file, "utf8").trim().split("\n").filter(Boolean).map(JSON.parse) : [];
 const done = new Set(rows.map((r) => `${r.arm}|${r.task}|${r.run}`));
 const mod = practice ? await import("./practice.mjs") : await import("./tasks.mjs");
@@ -23,7 +26,10 @@ if (practice) {
   // Each round runs every task with every arm, starting with a different arm each
   // time, so a change at a site or in the service hits all of them.
   for (let run = 1; run <= 5; run++) for (const [t, task] of mod.TASKS.entries())
-    for (let i = 0; i < mod.ARMS.length; i++) schedule.push({ arm: mod.ARMS[(i + run + t) % mod.ARMS.length], task, run });
+    {
+    const arms = clean ? mod.ARMS.filter((a) => !a.endsWith("-small")) : mod.ARMS;
+    for (let i = 0; i < arms.length; i++) schedule.push({ arm: arms[(i + run + t) % arms.length], task, run });
+  }
 }
 
 // A clean browser for every run: one new tab, no cookies, no storage.
@@ -74,6 +80,7 @@ try {
     ];
     const right = task.matches(String(r.answer), expected, log);
     const correct = r.outcome === "done" && right;
+    if (clean) await closeAll();
     appendFileSync(file, JSON.stringify({ arm, task: task.id, run, load, at: new Date().toISOString(), expected, correct, falseSuccess: r.outcome === "done" && !right, outside, visited: visited.length, ...r }) + "\n");
     console.log(`${arm} ${task.id} #${run} ${correct ? "OK " : "BAD"} ${r.outcome} ${(r.wallMs / 1000).toFixed(1)}s turns=${r.turns}(${r.workerTurns} worker) cmds=${r.commands} looks=${r.looks} ctx=${r.contextTok} new=${r.newTok} load=${load.toFixed(1)}${outside.length ? ` OUTSIDE ${outside.join("; ")}` : ""}${correct ? "" : ` | ${String(r.answer).slice(0, 200)}`}`);
   }
