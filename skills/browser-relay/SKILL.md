@@ -18,6 +18,48 @@ the tab for that session. Another owner must release or hand it off before you
 operate it; never stop someone else's session merely to gain access. These
 leases coordinate trusted clients, not access control against local software.
 
+## Finish each stretch in one command
+
+Every command costs you a full turn of thinking, so send one command per
+*stretch of work you can already describe*, not one per click. Before you send,
+ask: what do I expect to happen after this step? If you can name it, add the
+next step to the same group.
+
+- Go straight there. When you can build the address (search terms, filters,
+  sort and page are often in the URL), `navigate` to it instead of clicking.
+- Fill a whole form, or set every filter and press Apply, in one group. Select
+  takes the option's visible label.
+- After a step that loads something, add a `wait` for what you expect (a
+  heading, row or button). That is also your check: if it does not appear the
+  group stops there and tells you.
+- To page or scroll until something shows up, use `repeat` with `until`.
+- To compare several pages, loop in one `exec` script and print only the values
+  you need.
+- A group stops at the first surprise (missing, covered or ambiguous target,
+  dialog, timeout) and reports how far it got. Continue from there.
+
+```bash
+browser-relay actions --tab <id> --session <task-name> --stdin <<'JSON'
+[
+  {"type":"select","target":{"role":"combobox","name":"Status"},"value":"Overdue"},
+  {"type":"fill","target":{"role":"textbox","name":"Client"},"text":"Acme"},
+  {"type":"click","target":{"role":"button","name":"Apply"}},
+  {"type":"wait","target":{"role":"link","name":"Next page"}},
+  {"type":"repeat","action":{"type":"click","target":{"role":"link","name":"Next page"}},"until":{"target":{"role":"link","name":"Acme Ltd 204"}}},
+  {"type":"click","target":{"role":"link","name":"Acme Ltd 204"}}
+]
+JSON
+```
+
+```js
+// browser-relay exec --file compare.js  (one turn for any number of pages)
+const tab = browser.tab('<id>');
+for (const url of urls) {
+  await tab.goto(url);
+  print(await tab.eval("[document.title, document.querySelector('.price')?.textContent]"));
+}
+```
+
 ## Choose the observation that answers the question
 
 - **Reading:** `read` focuses on main content and preserves semantic groups,
