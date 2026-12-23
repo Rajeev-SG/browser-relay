@@ -21,6 +21,34 @@ This is an independent project that began as a fork of
 since become its own thing, built around one goal: agents should finish real
 browser work in less time.
 
+## Proof
+
+**About 1.75x faster on whole browser jobs than the original Browser Relay
+1.5.4.** Claude Sonnet 5.6, six jobs, three runs each, every answer right.
+
+<img src="docs/speed/total.svg" alt="Median seconds per job, original 1.5.4 against this version: five-step form 67.5 and 33.0, search and paging 20.5 and 18.2, comparing books 43.8 and 15.8, dashboard filtering 60.9 and 34.5, slow and covered buttons 48.8 and 29.8, dialog and long page 32.8 and 25.1.">
+
+Added together the six jobs took 274 s on the original and 156 s here; the likely
+range for the gain is 1.6x to 2.0x.
+[Method, raw results and how to recompute them](docs/speed/README.md).
+
+<details>
+<summary>The latest step on its own</summary>
+
+A separate measurement: **our own previous build (1.5.4-rg.6)**, not the
+original, against the build that became 1.5.4-rg.8. It is part of the total
+above, so do not add or multiply the two.
+
+| Model driving the browser | Previous build | This step | Faster by | Right answers |
+| --- | --- | --- | --- | --- |
+| Claude Opus 5.6 | 220.1 s | 158.0 s | 1.39x | 18 of 18, both builds |
+| Claude Sonnet 5.6 | 204.7 s | 142.1 s | 1.44x | 18 of 18, both builds |
+
+Not every job gained: with Sonnet 5.6 the long-page job was slightly slower
+(20.9 s to 21.4 s).
+
+</details>
+
 ## Credit where it is due
 
 **[reliefeai](https://github.com/reliefeai/browser-relay) and its contributors
@@ -37,29 +65,6 @@ against Codex's browser tools.
 
 This project is not made, sponsored or endorsed by reliefeai or OpenAI. It keeps
 the original [MIT licence](LICENSE) and copyright lines.
-
-## Proof
-
-**Total gain since the original (upstream 1.5.4 → this project, 1.5.4-rg.8):**
-_`[FIGURE PENDING: being measured directly]`_
-
-### The latest step, measured
-
-This compares **our own previous build (1.5.4-rg.6)**, not the original, with
-the build that became 1.5.4-rg.8.
-
-| Model driving the browser | Previous build | This step | Faster by | Right answers |
-| --- | --- | --- | --- | --- |
-| Claude Opus 5.6 | 220.1 s | 158.0 s | **1.39x** | 18 of 18, both builds |
-| Claude Sonnet 5.6 | 204.7 s | 142.1 s | **1.44x** | 18 of 18, both builds |
-
-<img src="docs/speed/latest-step.svg" alt="Median seconds per task, previous build against this step, for Claude Opus 5.6 and Claude Sonnet 5.6. Eleven of the twelve pairs got faster; with Sonnet 5.6 the long-page task took 21.4 seconds against 20.9.">
-
-Seconds are the six task medians added together. Six tasks, three runs each, two
-models: 72 runs in these two comparisons, on one Apple silicon Mac, in Claude
-Code with a long conversation already loaded. The new build was used with its new
-agent guide, so the figure covers both.
-[Method, raw figures and how to recompute them](docs/speed/README.md).
 
 ## What is different
 
@@ -88,6 +93,8 @@ top of 1.5.4.
 - Scrolling a background tab no longer reports success without moving.
 - A click in a newly added frame no longer lands on the page behind it.
 - Scripts (`exec`) work on Node 26.
+- The one-off `type --submit` and `key Enter` commands now submit the form. The
+  original pressed the key without submitting.
 
 ## Install
 
@@ -133,8 +140,11 @@ something unexpected, the group stops there and says how far it got.
 
 ## Limits
 
-- The measurements cover six tasks on one Mac. Your sites will differ.
-- Not every task got faster: with Sonnet 5.6, one was slightly slower (20.9 s → 21.4 s).
+- One model (Claude Sonnet 5.6) and one Mac, six jobs, three runs each. Your
+  sites will differ.
+- This version's final choices were made after seeing results on these jobs, so
+  they are not unseen tests for it.
+- Clicking inside a frame from another site is slightly slower: 64 ms against 50.
 - Most of the remaining time is the model thinking. Faster clicks alone do little
   for a whole task.
 - Handing browser work to a second, fresh agent gave no real gain (1.0x to 1.1x).
