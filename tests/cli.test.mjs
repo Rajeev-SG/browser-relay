@@ -523,6 +523,13 @@ test('legacy tab commands forward --session to the relay', async (t) => {
     if (method === 'POST') assert.equal(received[0].body?.sessionId, 'task-a', `${args[0]} body`);
     else assert.equal(url.searchParams.get('sessionId'), 'task-a', `${args[0]} query`);
   }
+
+  // The early return is only ever asked for by name.
+  for (const [args, asked] of [[['navigate', 'https://example.test'], undefined], [['navigate', '--return-when-quiet', 'https://example.test'], true]]) {
+    received = [];
+    assert.equal((await runCli(t, relay.port, args)).code, 0);
+    assert.deepEqual([received[0].body.url, received[0].body.returnWhenQuiet], ['https://example.test', asked]);
+  }
 });
 
 test('doctor reports a ready end-to-end browser path as structured JSON', async (t) => {

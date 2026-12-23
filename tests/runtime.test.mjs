@@ -107,6 +107,30 @@ test('runtime returns rejected top-level browser errors immediately and retains 
   assert.equal((await runtime.execute({code:'saved'})).content[0].text,'17');
  }finally{await runtime.close()}
 });
+// Node 25.9 took away the private field this relied on, so run it on both sides of that.
+test("runtime reports each kind of failure at once and goes on with its bindings", async () => {
+  const runtime = createScriptRuntime({ request: async () => ({ ok: true, tabs: [] }) });
+  try {
+    await runtime.execute({ code: "var kept = 1" });
+    const wait = "await new Promise((r) => setTimeout(r, 5000))";
+    for (const [code, message] of [
+      ["throw new Error('thrown')", "thrown"],
+      ["missing.field", "missing is not defined"],
+      ["var = 3", "Unexpected token"],
+      ["await Promise.reject(new Error('awaited'))", "awaited"],
+      [`setTimeout(() => { throw new Error('in a timer') }, 10); ${wait}`, "in a timer"],
+      [`Promise.reject(new Error('left alone')); ${wait}`, "left alone"],
+    ]) {
+      const failed = await runtime.execute({ code, timeoutMs: 4000 });
+      assert.equal(failed.isError, true, code);
+      assert(failed.content[0].text.includes(message), `${code}: ${failed.content[0].text}`);
+      assert.equal((await runtime.execute({ code: "kept += 1; kept - 1" })).isError, false);
+    }
+    assert.equal((await runtime.execute({ code: "kept" })).content[0].text, "7");
+  } finally {
+    await runtime.close();
+  }
+});
 test('cancellation recorded before dispatch prevents late-arriving work',async()=>{
  const q=createTaskQueue();const id='job_12345678-1234-1234-1234-123456789012';q.cancel(id,'task_cancelled','owner');
  let ran=false;assert.throws(()=>q.start('tab',async()=>{ran=true},1000,id,'owner'),{code:'task_cancelled'});assert.equal(ran,false);

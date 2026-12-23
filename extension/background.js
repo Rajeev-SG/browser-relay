@@ -95,8 +95,23 @@ const PUBLIC_TAB_ID_PATTERN = /^t_[A-Za-z0-9_-]{10}$/
 const PUBLIC_TAB_ID_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_'
 /** @type {Map<number, string>} */
 const publicTabIds = new Map()
+/** Reverse O(1) index: publicTabId -> chromeTabId */
+const chromeTabByPublicId = new Map()
 /** IDs already issued in this browser session are never reused. */
 const issuedPublicTabIds = new Set()
+
+function setPublicTabId(chromeTabId, publicId) {
+  const prev = publicTabIds.get(chromeTabId)
+  if (prev && prev !== publicId) chromeTabByPublicId.delete(prev)
+  publicTabIds.set(chromeTabId, publicId)
+  chromeTabByPublicId.set(publicId, chromeTabId)
+}
+
+function deletePublicTabId(chromeTabId) {
+  const prev = publicTabIds.get(chromeTabId)
+  if (prev !== undefined) chromeTabByPublicId.delete(prev)
+  return publicTabIds.delete(chromeTabId)
+}
 
 function createPublicTabId() {
   let id
@@ -114,7 +129,7 @@ function publicTabIdFor(chromeTabId) {
   let id = publicTabIds.get(chromeTabId)
   if (!id) {
     id = createPublicTabId()
-    publicTabIds.set(chromeTabId, id)
+    setPublicTabId(chromeTabId, id)
   }
   return id
 }
@@ -197,7 +212,7 @@ async function rehydrateState() {
       const chromeTabId = Number(pair[0])
       const id = pair[1]
       if (!Number.isInteger(chromeTabId) || !PUBLIC_TAB_ID_PATTERN.test(id) || publicTabIds.has(chromeTabId) || restoredIds.has(id)) continue
-      publicTabIds.set(chromeTabId, id)
+      setPublicTabId(chromeTabId, id)
       issuedPublicTabIds.add(id)
       restoredIds.add(id)
     }
@@ -219,12 +234,12 @@ async function rehydrateState() {
       } catch {
         tabs.delete(entry.tabId)
         tabBySession.delete(entry.sessionId)
-        publicTabIds.delete(entry.tabId)
+        deletePublicTabId(entry.tabId)
         setBadge(entry.tabId, 'off')
       }
     }
-    for (const chromeTabId of publicTabIds.keys()) {
-      try { await chrome.tabs.get(chromeTabId) } catch { publicTabIds.delete(chromeTabId) }
+    for (const chromeTabId of [...publicTabIds.keys()]) {
+      try { await chrome.tabs.get(chromeTabId) } catch { deletePublicTabId(chromeTabId) }
     }
   } catch {
     // Ignore rehydration errors
@@ -515,7 +530,8 @@ async function attachTabNow(tabId, opts = {}) {
   const targetInfo = info?.targetInfo
   const targetId = String(targetInfo?.targetId || '').trim()
   if (!targetId) throw new Error('Target.getTargetInfo returned no targetId')
-  await chrome.tabs.get(tabId) // Do not publish an id for a tab closed mid-attach.
+  // Do not publish an id for a tab closed mid-attach, nor a title it has left since.
+  const { title, url } = await chrome.tabs.get(tabId)
 
   const sid = nextSession++
   const sessionId = `br-tab-${sid}`
@@ -532,7 +548,7 @@ async function attachTabNow(tabId, opts = {}) {
     // Best-effort notify the local daemon. Remote (External Control) attaches
     // tabs the same way but has no daemon, so a closed relay must not fail attach.
     try {
-      sendToRelay({ method: 'forwardCDPEvent', params: { method: 'Target.attachedToTarget', params: { sessionId, tabId: publicTabId, targetInfo: { ...targetInfo, attached: true }, waitingForDebugger: false } } })
+      sendToRelay({ method: 'forwardCDPEvent', params: { method: 'Target.attachedToTarget', params: { sessionId, tabId: publicTabId, targetInfo: { ...targetInfo, title: title || targetInfo.title, url: url || targetInfo.url, attached: true }, waitingForDebugger: false } } })
     } catch { /* local relay down — fine for remote mode */ }
   }
 
@@ -698,6 +714,29 @@ async function handleForwardCdpCommand(msg) {
   if (method === 'BrowserRelay.download') return await startBrowserDownload(params)
   if (method === 'BrowserRelay.searchDownloads') return await searchBrowserDownloads(params)
 
+  // Several commands for one tab in one message. Steps run strictly in order,
+  // each through this same function, so lease checks, idle wake-up and activity
+  // are exactly those of separate messages. `sent` dispatches a step without
+  // waiting for its reply before the next; `gate` stops the list unless the
+  // step's evaluation returned something truthy.
+  if (method === 'BrowserRelay.sequence') {
+    // One tab, known before anything runs: a list never falls back to another
+    // tab, and a tab leased to someone else is not even woken.
+    const tabId = sessionId ? getTabBySessionId(sessionId)?.tabId : undefined
+    if (!tabId) throw new Error(sessionId ? `No attached tab for session ${sessionId}` : `${method} needs a session`)
+    automation.sessions.check(tabId, leaseSessionId)
+    if (tabs.get(tabId)?.idle) await wakeTab(tabId)
+    const results = []
+    for (const step of params.steps) {
+      const run = handleForwardCdpCommand({ params: { method: step.method, params: step.params, sessionId, leaseSessionId } })
+      if (step.sent) { run.catch(() => {}); results.push(run); continue }
+      const result = await run
+      results.push(result)
+      if (step.gate && !result?.result?.value) break
+    }
+    return { results: await Promise.all(results) }
+  }
+
   // Browser metadata is independent of any tab lease. Do not evaluate page JS
   // in an arbitrary tab just to let a CDP client negotiate its connection.
   if (method === 'Browser.getVersion') return {
@@ -720,8 +759,12 @@ async function handleForwardCdpCommand(msg) {
     const url = typeof params?.url === 'string' ? params.url : 'about:blank'
     const tab = await chrome.tabs.create({ url, active: false })
     if (!tab.id) throw new Error('Failed to create tab')
-    await new Promise((r) => setTimeout(r, 100))
-    const attached = await attachTab(tab.id)
+    let attached
+    try { attached = await attachTab(tab.id) }
+    catch {
+      await new Promise((r) => setTimeout(r, 25))
+      attached = await attachTab(tab.id)
+    }
     return { targetId: attached.targetId, tabId: attached.tabId }
   }
 
@@ -881,7 +924,7 @@ chrome.tabs.onRemoved.addListener((tabId) => void whenReady(() => {
   reattachPending.delete(tabId)
   idleDetaching.delete(tabId)
   clearTabActivity(tabId)
-  const hadPublicTabId = publicTabIds.delete(tabId)
+  const hadPublicTabId = deletePublicTabId(tabId)
   if (!tabs.has(tabId)) {
     if (hadPublicTabId) void persistState()
     return
@@ -901,8 +944,8 @@ chrome.tabs.onRemoved.addListener((tabId) => void whenReady(() => {
 chrome.tabs.onReplaced.addListener((addedTabId, removedTabId) => void whenReady(() => {
   clearTabActivity(removedTabId)
   const publicTabId = publicTabIds.get(removedTabId)
-  publicTabIds.delete(removedTabId)
-  if (publicTabId) publicTabIds.set(addedTabId, publicTabId)
+  deletePublicTabId(removedTabId)
+  if (publicTabId) setPublicTabId(addedTabId, publicTabId)
   const tab = tabs.get(removedTabId)
   if (!tab) {
     if (publicTabId) void persistState()
@@ -919,6 +962,12 @@ chrome.tabs.onReplaced.addListener((addedTabId, removedTabId) => void whenReady(
 }))
 
 chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => void whenReady(async () => {
+  const attached = tabs.get(tabId)
+  if (attached?.targetId && (changeInfo.url !== undefined || changeInfo.title !== undefined)) {
+    // The relay lists tabs from what it was last told, so tell it, idle tabs too.
+    const targetInfo = { targetId: attached.targetId, type: 'page', title: tab.title || '', url: tab.url || '', attached: true, canAccessOpener: false }
+    try { sendToRelay({ method: 'forwardCDPEvent', params: { method: 'Target.targetInfoChanged', params: { targetInfo } } }) } catch { /* relay may be down */ }
+  }
   if (changeInfo.status !== 'complete') return
   if (tabs.has(tabId)) return
   if (!isAttachableUrl(tab.url)) return
@@ -1184,12 +1233,14 @@ async function resolveRemoteTabId(tabIdParam) {
   if (tabIdParam !== undefined && tabIdParam !== null && tabIdParam !== '') {
     const publicTabId = String(tabIdParam)
     if (!PUBLIC_TAB_ID_PATTERN.test(publicTabId)) throw new Error(`No tab matches ${publicTabId}`)
-    for (const [chromeTabId, id] of publicTabIds.entries()) {
-      if (id !== publicTabId) continue
+    const chromeTabId = chromeTabByPublicId.get(publicTabId)
+    if (chromeTabId !== undefined) {
+      // Fast path: an actively attached tab tracked in `tabs` (cleaned up on onRemoved/onDetach)
+      // avoids a chrome.tabs.get IPC round-trip on every single command.
+      if (tabs.get(chromeTabId)?.state === 'connected') return chromeTabId
       try { await chrome.tabs.get(chromeTabId); return chromeTabId } catch {
-        publicTabIds.delete(chromeTabId)
+        deletePublicTabId(chromeTabId)
         await persistState()
-        break
       }
     }
     throw new Error(`No tab matches ${publicTabId}`)
@@ -1426,17 +1477,18 @@ async function apiType(body) {
   }
 
   if (body.clear) {
-    await remoteCdp(tabId, 'Input.dispatchKeyEvent', { type: 'keyDown', key: 'a', code: 'KeyA', modifiers: 2 })
+    await remoteCdp(tabId, 'Input.dispatchKeyEvent', { type: 'keyDown', key: 'a', code: 'KeyA', modifiers: 2, commands: ['selectAll'] })
     await remoteCdp(tabId, 'Input.dispatchKeyEvent', { type: 'keyUp', key: 'a', code: 'KeyA', modifiers: 2 })
-    await remoteCdp(tabId, 'Input.dispatchKeyEvent', { type: 'keyDown', key: 'Backspace', code: 'Backspace' })
-    await remoteCdp(tabId, 'Input.dispatchKeyEvent', { type: 'keyUp', key: 'Backspace', code: 'Backspace' })
+    const erase = { key: 'Backspace', code: 'Backspace', windowsVirtualKeyCode: 8, nativeVirtualKeyCode: 8 }
+    await remoteCdp(tabId, 'Input.dispatchKeyEvent', { type: 'keyDown', ...erase })
+    await remoteCdp(tabId, 'Input.dispatchKeyEvent', { type: 'keyUp', ...erase })
   }
 
   await remoteCdp(tabId, 'Input.insertText', { text })
 
   if (body.submit) {
     const enter = { key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13 }
-    await remoteCdp(tabId, 'Input.dispatchKeyEvent', { type: 'keyDown', ...enter })
+    await remoteCdp(tabId, 'Input.dispatchKeyEvent', { type: 'keyDown', ...enter, text: '\r', unmodifiedText: '\r' })
     await remoteCdp(tabId, 'Input.dispatchKeyEvent', { type: 'keyUp', ...enter })
   }
   return { ok: true, typed: true }
@@ -1497,12 +1549,13 @@ async function apiKey(body) {
 async function apiScroll(body) {
   const tabId = await resolveRemoteTabId(body.tabId)
   const direction = body.direction || 'down'
-  const amount = body.amount || 800
+  const amount = Number(body.amount || 800)
+  if (!Number.isFinite(amount)) return apiError('validation_error', 'amount must be a number').body
   const js = direction === 'bottom'
-    ? 'window.scrollTo(0, document.body.scrollHeight)'
+    ? 'window.scrollTo({ top: document.body.scrollHeight, behavior: "instant" })'
     : direction === 'top'
-      ? 'window.scrollTo(0, 0)'
-      : `window.scrollBy(0, ${direction === 'down' ? amount : -amount})`
+      ? 'window.scrollTo({ top: 0, behavior: "instant" })'
+      : `window.scrollBy({ top: ${direction === 'down' ? amount : -amount}, behavior: 'instant' })`
   await remoteCdp(tabId, 'Runtime.evaluate', { expression: js, returnByValue: true })
   return { ok: true, scrolled: true, direction }
 }

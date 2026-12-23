@@ -133,6 +133,13 @@ export async function setupBrowser({
       viewport,
       args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`],
     });
+    // On install the extension opens its options page, which can take over the
+    // blank tab. Let that finish first, or it interrupts our navigation.
+    await waitFor(async () => {
+      const options = context.pages().find((p) => p.url().startsWith("chrome-extension://"));
+      await options?.waitForLoadState();
+      return options;
+    });
     const page = context.pages()[0] || (await context.newPage());
     await page.goto(fixtureUrl);
     const worker =
@@ -143,9 +150,8 @@ export async function setupBrowser({
       remoteDeviceId: "",
     });
     const browser = createBrowser({ request, sessionId: "e2e" });
-    const target = await waitFor(async () =>
-      (await browser.tabs()).find((t) => t.url === fixtureUrl),
-    );
+    // The only controllable tab.
+    const target = await waitFor(async () => (await browser.tabs())[0]);
     return {
       context,
       page,
@@ -156,6 +162,7 @@ export async function setupBrowser({
       request,
       tab: browser.tab(target.id),
       close,
+      relay,
       relayLog: () => relayLog,
       dir,
     };

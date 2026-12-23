@@ -1,15 +1,18 @@
 #!/usr/bin/env node
 import { createServer } from "node:http";
-import { readFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, unlinkSync } from "node:fs";
+import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { randomUUID } from "node:crypto";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { WebSocketServer, WebSocket } from "ws";
 import { SNAPSHOT_JS } from "./snapshot.js";
-import { buildWaitExpression, normalizeWaitOptions } from "../extension/wait.js";
+import { buildWaitExpression, buildWaitWatch, normalizeWaitOptions } from "../extension/wait.js";
 import { createCdpBridge } from "./cdp-bridge.js";
-import { isAutomationPath, isTaskRequest, PROTOCOL_VERSION } from "../extension/protocol.js";
+import { shrinkPng, shrinkShot } from "./png.js";
+import { createNavigationWatch, NAV_SETTLE_MS } from "./navigation.js";
+import { FAST_PNG, isAutomationPath, isTaskRequest, PROTOCOL_VERSION } from "../extension/protocol.js";
 let executorInfo = null;
 // True when the connected extension runs code from another release than this
 // relay (older builds don't report `build` at all).
@@ -26,6 +29,13 @@ const PING_INTERVAL_MS = 5_000;
 const COMMAND_TIMEOUT_MS = 30_000;
 const EXTENSION_GRACE_MS = 20_000;
 const MAX_BODY_SIZE = 64 * 1024; // 64KB
+const MAX_BATCH_BODY_SIZE = 512 * 1024; // 512KB for /api/batch
+// Experimental client surfaces are off unless named here (comma list:
+// "batch" for /api/batch, "ws" for the /ws RPC endpoint, or "all").
+const EXPERIMENTAL = new Set((process.env.BROWSER_RELAY_EXPERIMENTAL || "").split(",").map((s) => s.trim()).filter(Boolean));
+const experimentalEnabled = (name) => EXPERIMENTAL.has(name) || EXPERIMENTAL.has("all");
+const featureDisabled = (name, what) =>
+  new ApiError(404, "feature_disabled", `${what} is experimental and off; start the daemon with BROWSER_RELAY_EXPERIMENTAL=${name} to enable it`);
 const MAX_CONSOLE_ENTRIES = 1_000;
 const MAX_DOWNLOAD_ENTRIES = 1_000;
 const MAX_NETWORK_ENTRIES = 1_000;
@@ -35,9 +45,72 @@ const serverStartTime = Date.now();
 // ---------------------------------------------------------------------------
 // Logging
 // ---------------------------------------------------------------------------
+const LOG_DIR = process.env.BROWSER_RELAY_LOG_DIR || join(homedir(), "Library/Logs/browser-relay");
+const LOG_MAX_BYTES = (() => {
+  const n = Number(process.env.BROWSER_RELAY_LOG_MAX_BYTES);
+  return Number.isFinite(n) && n > 0 ? Math.floor(n) : 5 * 1024 * 1024;
+})();
+const LOG_ROTATIONS = 3;
+// Under launchd stdout is the legacy /tmp file; the collector also reads the
+// persistent file, so service processes write JSON only to the persistent one.
+const SERVICE_LOGS_TO_FILE = process.platform === "darwin" && Boolean(process.env.XPC_SERVICE_NAME);
+const LOG_TO_FILE = !process.env.NODE_TEST_CONTEXT || Boolean(process.env.BROWSER_RELAY_LOG_DIR);
+
+function resolveLogProfile() {
+  const fromEnv = process.env.BROWSER_RELAY_PROFILE;
+  const fromLaunchd = (process.env.XPC_SERVICE_NAME || "").match(/^org\.browser-relay\.(.+)\.service$/)?.[1];
+  const raw = (fromEnv || fromLaunchd || "").replace(/[^A-Za-z0-9._-]/g, "");
+  return raw && raw !== "default" ? raw : "";
+}
+
+let logFilePath = null;
+let logFileBytes = 0;
+if (LOG_TO_FILE) {
+  try {
+    mkdirSync(LOG_DIR, { recursive: true });
+    const profile = resolveLogProfile();
+    logFilePath = join(LOG_DIR, profile ? `browser-relay-${profile}.log` : "browser-relay.log");
+  } catch {
+    logFilePath = null;
+  }
+  if (logFilePath) {
+    try { logFileBytes = statSync(logFilePath).size; } catch { logFileBytes = 0; }
+  }
+}
+
+function rotateLogFile() {
+  for (let i = LOG_ROTATIONS - 1; i >= 1; i--) {
+    const from = `${logFilePath}.${i}`;
+    if (!existsSync(from)) continue;
+    try { unlinkSync(`${logFilePath}.${i + 1}`); } catch { /* absent */ }
+    renameSync(from, `${logFilePath}.${i + 1}`);
+  }
+  try { unlinkSync(`${logFilePath}.${LOG_ROTATIONS + 1}`); } catch { /* absent */ }
+  renameSync(logFilePath, `${logFilePath}.1`);
+  logFileBytes = 0;
+}
+
+function appendLogLine(line) {
+  if (!logFilePath) return false;
+  const data = `${line}\n`;
+  const bytes = Buffer.byteLength(data);
+  try {
+    if (logFileBytes > 0 && logFileBytes + bytes > LOG_MAX_BYTES) rotateLogFile();
+  } catch { /* keep appending to the current file if rotation fails */ }
+  try {
+    appendFileSync(logFilePath, data);
+    logFileBytes += bytes;
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function log(event, level, data = {}) {
   const timestamp = new Date().toISOString();
-  console.log(JSON.stringify({ timestamp, event, level, ...data }));
+  const line = JSON.stringify({ timestamp, event, level, ...data });
+  const written = appendLogLine(line);
+  if (!SERVICE_LOGS_TO_FILE || !written) console.log(line);
 }
 
 const LOG = {
@@ -122,6 +195,8 @@ function waitForExtension(timeoutMs = 3_000) {
 // body field). Legacy tab commands forward it so the extension's lease check
 // lets the session that claimed a tab keep using it. Raw CDP clients have none.
 const leaseContext = new AsyncLocalStorage();
+// Navigations in progress, each following the events of its own tab.
+const navigationWatches = new Map();
 
 function sendToExtension(method, params, sessionId) {
   const ws = extensionWs;
@@ -146,6 +221,21 @@ function sendToExtension(method, params, sessionId) {
     catch (err) { clearTimeout(timer); pendingCommands.delete(id); reject(err instanceof Error ? err : new Error(String(err))); }
   });
 }
+
+// Ordered commands for one tab. One round trip when the extension can run the
+// list itself, otherwise one awaited command after another as before.
+async function sendSequence(steps, sessionId) {
+  if (executorInfo?.features.includes("cdp-sequence"))
+    return (await sendToExtension("BrowserRelay.sequence", { steps }, sessionId))?.results || [];
+  const results = [];
+  for (const step of steps) {
+    const result = await sendToExtension(step.method, step.params, sessionId);
+    results.push(result);
+    if (step.gate && !result?.result?.value) break;
+  }
+  return results;
+}
+const keyStep = (type, params) => ({ method: "Input.dispatchKeyEvent", params: { type, ...params } });
 
 // ---------------------------------------------------------------------------
 // Resolve target
@@ -400,6 +490,7 @@ function onExtensionMessage(data) {
     const info=msg.params;
     if (Number.isInteger(info?.protocolVersion) && typeof info.extensionVersion==='string' && typeof info.runtimeId==='string' && Array.isArray(info.features))
       executorInfo={protocolVersion:info.protocolVersion,extensionVersion:info.extensionVersion,...(typeof info.build==='string'?{build:info.build}:{}),runtimeId:info.runtimeId,features:info.features};
+    for (const done of [...helloWaiters]) done();
     return;
   }
   if (msg?.method === "pong") return;
@@ -419,6 +510,7 @@ function onExtensionMessage(data) {
     const eventSessionId = msg.params?.sessionId;
     const eventTabId = msg.params?.tabId;
     cdpBridge.event(cdpMethod, cdpParams, eventSessionId);
+    for (const [watch, session] of navigationWatches) if (session === eventSessionId) watch.event(cdpMethod, cdpParams);
 
     if (eventSessionId && (
       cdpMethod === "Runtime.consoleAPICalled" ||
@@ -540,11 +632,11 @@ function elementNotFound(selector) {
   };
 }
 
-async function readBody(req) {
+async function readBody(req, maxSize = MAX_BODY_SIZE) {
   const chunks = []; let totalSize = 0;
   for await (const chunk of req) {
     totalSize += chunk.length;
-    if (totalSize > MAX_BODY_SIZE) throw new ApiError(413, "request_body_too_large", "Request body too large (max 64KB)");
+    if (totalSize > maxSize) throw new ApiError(413, "request_body_too_large", `Request body too large (max ${Math.round(maxSize / 1024)}KB)`);
     chunks.push(chunk);
   }
   const raw = Buffer.concat(chunks).toString("utf-8");
@@ -554,6 +646,19 @@ async function readBody(req) {
   const lease = leaseContext.getStore();
   if (lease && typeof body?.sessionId === "string" && body.sessionId) lease.sessionId = body.sessionId;
   return body;
+}
+
+// Automation requests need the executor's hello (protocol, runtime id,
+// features), which arrives just after the socket opens.
+const helloWaiters = new Set();
+async function ensureExecutor(timeoutMs = 3_000) {
+  await ensureExtension();
+  if (executorInfo) return;
+  await new Promise((resolve) => {
+    const done = () => { clearTimeout(timer); helloWaiters.delete(done); resolve(); };
+    const timer = setTimeout(done, timeoutMs);
+    helloWaiters.add(done);
+  });
 }
 
 async function ensureExtension() {
@@ -602,7 +707,11 @@ function keyDefinition(rawKey, modifiers, explicitText) {
   const raw = String(rawKey || "").trim();
   if (!raw) return null;
   const named = NAMED_KEYS[raw.toLowerCase()];
-  if (named) return { ...named, text: explicitText ?? named.text ?? "" };
+  if (named) {
+    // Without its character, Enter reaches the page as a key but submits no form.
+    const text = named.key === "Enter" && !modifiers ? "\r" : named.text;
+    return { ...named, text: explicitText ?? text ?? "" };
+  }
 
   if (raw.length === 1) {
     const upper = raw.toUpperCase();
@@ -665,8 +774,7 @@ async function dispatchKeyPress(sessionId, input) {
     modifiers: input.modifiers,
   };
   const down = input.text ? { ...base, text: input.text, unmodifiedText: input.text } : base;
-  await sendToExtension("Input.dispatchKeyEvent", { type: "keyDown", ...down }, sessionId);
-  await sendToExtension("Input.dispatchKeyEvent", { type: "keyUp", ...base }, sessionId);
+  await sendSequence([keyStep("keyDown", down), keyStep("keyUp", base)], sessionId);
 }
 
 // ---------------------------------------------------------------------------
@@ -802,8 +910,20 @@ async function handleNavigate(req, res) {
       throw err;
     }
   }
-  const result = await sendToExtension("Page.navigate", { url }, sessionId);
-  await new Promise((r) => setTimeout(r, 500));
+  let result;
+  if (body.returnWhenQuiet === true) {
+    const watch = createNavigationWatch();
+    navigationWatches.set(watch, sessionId);
+    let page;
+    try {
+      result = await sendToExtension("Page.navigate", { url }, sessionId);
+      page = await watch.settled((method, params) => sendToExtension(method, params, sessionId), result);
+    } finally { navigationWatches.delete(watch); }
+    if (page) return jsonResponse(res, 200, { ok: true, url: page.url || url, title: page.title, ...result });
+  } else {
+    result = await sendToExtension("Page.navigate", { url }, sessionId);
+    await new Promise((r) => setTimeout(r, NAV_SETTLE_MS));
+  }
   let title = "", finalUrl = url;
   try {
     const titleResult = await sendToExtension("Runtime.evaluate", { expression: "document.title", returnByValue: true }, sessionId);
@@ -833,26 +953,25 @@ async function handleSnapshot(req, res) {
   const maxLength = parseInt(url.searchParams.get("maxLength") || "100000", 10);
   const sessionId = resolveTab(tabId);
 
+  const page = `title: document.title, url: location.href`;
   if (format === "html") {
-    const result = await sendToExtension("Runtime.evaluate", { expression: "document.documentElement.outerHTML", returnByValue: true }, sessionId);
-    let html = result?.result?.value || "";
-    const truncated = html.length > maxLength;
-    if (truncated) html = html.slice(0, maxLength);
-    const titleResult = await sendToExtension("Runtime.evaluate", { expression: "document.title", returnByValue: true }, sessionId);
-    const urlResult = await sendToExtension("Runtime.evaluate", { expression: "location.href", returnByValue: true }, sessionId);
-    return jsonResponse(res, 200, { ok: true, url: urlResult?.result?.value || "", title: titleResult?.result?.value || "", html, truncated });
+    const result = await sendToExtension("Runtime.evaluate", { expression: `({ html: document.documentElement.outerHTML, ${page} })`, returnByValue: true }, sessionId);
+    const { html: whole = "", title = "", url: href = "" } = result?.result?.value || {};
+    const truncated = whole.length > maxLength;
+    return jsonResponse(res, 200, { ok: true, url: href, title, html: truncated ? whole.slice(0, maxLength) : whole, truncated });
   }
 
-  const jsWithMaxLen = `var __maxLength = ${maxLength};\n${SNAPSHOT_JS}`;
-  const result = await sendToExtension("Runtime.evaluate", { expression: jsWithMaxLen, returnByValue: true, awaitPromise: false }, sessionId);
+  const result = await sendToExtension("Runtime.evaluate", {
+    expression: `(() => { var __maxLength = ${maxLength}; const text = ${SNAPSHOT_JS.trim().replace(/;$/, "")}; return { text, ${page} }; })()`,
+    returnByValue: true, awaitPromise: false,
+  }, sessionId);
+  const { text = "", title = "", url: href = "" } = result?.result?.value || {};
   let snapshot = "", truncated = false;
   try {
-    const parsed = JSON.parse(result?.result?.value || "{}");
+    const parsed = JSON.parse(text || "{}");
     snapshot = parsed.snapshot || ""; truncated = parsed.truncated || false;
-  } catch { snapshot = result?.result?.value || ""; }
-  const titleResult = await sendToExtension("Runtime.evaluate", { expression: "document.title", returnByValue: true }, sessionId);
-  const urlResult = await sendToExtension("Runtime.evaluate", { expression: "location.href", returnByValue: true }, sessionId);
-  jsonResponse(res, 200, { ok: true, url: urlResult?.result?.value || "", title: titleResult?.result?.value || "", snapshot, truncated });
+  } catch { snapshot = text; }
+  jsonResponse(res, 200, { ok: true, url: href, title, snapshot, truncated });
 }
 
 async function handleWait(req, res) {
@@ -869,6 +988,7 @@ async function handleWait(req, res) {
   const expression = buildWaitExpression(options.selector, options.state);
   const startedAt = Date.now();
   let attempts = 0;
+  let watch = null;
 
   while (true) {
     if (!connectedTargets.has(sessionId)) {
@@ -940,7 +1060,18 @@ async function handleWait(req, res) {
       });
     }
 
-    await new Promise((resolve) => setTimeout(resolve, Math.min(options.pollMs, options.timeoutMs - elapsedMs)));
+    // Between polls the page reports the moment its DOM satisfies the condition.
+    // A watcher lost to a navigation is replaced after the next poll.
+    watch ||= sendToExtension("Runtime.evaluate", {
+      expression: buildWaitWatch(options.selector, options.state, options.timeoutMs - elapsedMs),
+      returnByValue: true, awaitPromise: true,
+    }, sessionId).then((r) => { watch = null; return r?.result?.value === true || new Promise(() => {}); }, () => { watch = null; return new Promise(() => {}); });
+    let timer;
+    await Promise.race([
+      watch,
+      new Promise((resolve) => { timer = setTimeout(resolve, Math.min(options.pollMs, options.timeoutMs - elapsedMs)); }),
+    ]);
+    clearTimeout(timer);
   }
 }
 
@@ -951,40 +1082,34 @@ async function handleClick(req, res) {
   await ensureExtension();
   const sessionId = resolveTab(body.tabId);
 
-  const findJs = `(function() { var el = document.querySelector(${JSON.stringify(selector)}); if (!el) return JSON.stringify({ found: false }); var rect = el.getBoundingClientRect(); return JSON.stringify({ found: true, x: rect.left + rect.width / 2, y: rect.top + rect.height / 2, text: (el.innerText || el.textContent || '').trim().slice(0, 100) }); })()`;
-  const findResult = await sendToExtension("Runtime.evaluate", { expression: findJs, returnByValue: true }, sessionId);
-  const elInfo = JSON.parse(findResult?.result?.value || '{\"found\":false}');
-  if (!elInfo.found) return jsonResponse(res, 200, elementNotFound(selector));
-
   const button = body.button || "left";
   const clickCount = body.doubleClick ? 2 : 1;
-
-  await sendToExtension("Runtime.evaluate", { expression: `document.querySelector(${JSON.stringify(selector)})?.scrollIntoView({block:'center'})`, returnByValue: true }, sessionId).catch(() => {});
-
-  const findResult2 = await sendToExtension("Runtime.evaluate", { expression: findJs, returnByValue: true }, sessionId);
-  const elInfo2 = JSON.parse(findResult2?.result?.value || '{\"found\":false}');
-
   // Chrome ignores CDP mouse input for background tabs. A normal DOM click
   // preserves the shared-browser workflow without forcing the tab forward.
   // Foreground tabs still receive trusted mouse events below.
-  const visibilityResult = await sendToExtension("Runtime.evaluate", { expression: "document.visibilityState", returnByValue: true }, sessionId);
-  const visibility = visibilityResult?.result?.value;
-  if (visibility === "hidden" && button === "left" && clickCount === 1) {
-    const domClickJs = `(function() { var el = document.querySelector(${JSON.stringify(selector)}); if (!el) return false; el.click(); return true; })()`;
-    const domClickResult = await sendToExtension("Runtime.evaluate", { expression: domClickJs, returnByValue: true }, sessionId);
-    if (domClickResult?.result?.value) {
-      return jsonResponse(res, 200, { ok: true, clicked: true, strategy: "dom", elementText: elInfo2.text || elInfo.text || "", selector });
-    }
-  }
+  const prepareJs = `(function() {
+    var el = document.querySelector(${JSON.stringify(selector)});
+    if (!el) return { found: false };
+    try { el.scrollIntoView({ block: 'center', behavior: 'instant' }); } catch (e) {}
+    var rect = el.getBoundingClientRect(), text = (el.innerText || el.textContent || '').trim().slice(0, 100);
+    if (${button === "left" && clickCount === 1} && document.visibilityState === 'hidden' && typeof el.click === 'function') { el.click(); return { found: true, clicked: true, text: text }; }
+    return { found: true, x: rect.left + rect.width / 2, y: rect.top + rect.height / 2, text: text };
+  })()`;
+  const prepared = await sendToExtension("Runtime.evaluate", { expression: prepareJs, returnByValue: true }, sessionId);
+  const el = prepared?.result?.value;
+  if (!el?.found) return jsonResponse(res, 200, elementNotFound(selector));
+  if (el.clicked) return jsonResponse(res, 200, { ok: true, clicked: true, strategy: "dom", elementText: el.text, selector });
 
-  const fx = Math.round(elInfo2.found ? elInfo2.x : elInfo.x);
-  const fy = Math.round(elInfo2.found ? elInfo2.y : elInfo.y);
+  // Like /api/actions: the press follows the move at once and flushes it, so the
+  // page still sees move, press, release in order without a frame of waiting.
+  const at = { x: Math.round(el.x), y: Math.round(el.y) };
+  await sendSequence([
+    { method: "Input.dispatchMouseEvent", params: { type: "mouseMoved", ...at }, sent: true },
+    { method: "Input.dispatchMouseEvent", params: { type: "mousePressed", ...at, button, clickCount } },
+    { method: "Input.dispatchMouseEvent", params: { type: "mouseReleased", ...at, button, clickCount } },
+  ], sessionId);
 
-  await sendToExtension("Input.dispatchMouseEvent", { type: "mouseMoved", x: fx, y: fy }, sessionId);
-  await sendToExtension("Input.dispatchMouseEvent", { type: "mousePressed", x: fx, y: fy, button, clickCount }, sessionId);
-  await sendToExtension("Input.dispatchMouseEvent", { type: "mouseReleased", x: fx, y: fy, button, clickCount }, sessionId);
-
-  jsonResponse(res, 200, { ok: true, clicked: true, strategy: "mouse", elementText: elInfo2.text || elInfo.text || "", selector });
+  jsonResponse(res, 200, { ok: true, clicked: true, strategy: "mouse", elementText: el.text, selector });
 }
 
 async function handleType(req, res) {
@@ -997,26 +1122,20 @@ async function handleType(req, res) {
   const submit = body.submit || false;
   const clear = body.clear || false;
 
-  if (selector) {
-    const focusJs = `(function() { var el = document.querySelector(${JSON.stringify(selector)}); if (!el) return JSON.stringify({ found: false }); el.focus(); return JSON.stringify({ found: true }); })()`;
-    const focusResult = await sendToExtension("Runtime.evaluate", { expression: focusJs, returnByValue: true }, sessionId);
-    const info = JSON.parse(focusResult?.result?.value || '{\"found\":false}');
-    if (!info.found) return jsonResponse(res, 200, elementNotFound(selector));
-  }
-
+  const steps = [];
+  if (selector) steps.push({ method: "Runtime.evaluate", gate: true, params: { returnByValue: true, expression: `(function() { var el = document.querySelector(${JSON.stringify(selector)}); if (!el) return false; el.focus(); return true; })()` } });
   if (clear) {
-    await sendToExtension("Input.dispatchKeyEvent", { type: "keyDown", key: "a", code: "KeyA", modifiers: 2 }, sessionId);
-    await sendToExtension("Input.dispatchKeyEvent", { type: "keyUp", key: "a", code: "KeyA", modifiers: 2 }, sessionId);
-    await sendToExtension("Input.dispatchKeyEvent", { type: "keyDown", key: "Backspace", code: "Backspace" }, sessionId);
-    await sendToExtension("Input.dispatchKeyEvent", { type: "keyUp", key: "Backspace", code: "Backspace" }, sessionId);
+    // The named command selects on every platform; Ctrl+A alone does nothing on macOS.
+    const selectAll = { key: "a", code: "KeyA", modifiers: 2 }, erase = { key: "Backspace", code: "Backspace", windowsVirtualKeyCode: 8, nativeVirtualKeyCode: 8 };
+    steps.push(keyStep("keyDown", { ...selectAll, commands: ["selectAll"] }), keyStep("keyUp", selectAll), keyStep("keyDown", erase), keyStep("keyUp", erase));
   }
-
-  await sendToExtension("Input.insertText", { text }, sessionId);
-
+  steps.push({ method: "Input.insertText", params: { text } });
   if (submit) {
-    await sendToExtension("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13 }, sessionId);
-    await sendToExtension("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13 }, sessionId);
+    const enter = { key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13 };
+    steps.push(keyStep("keyDown", { ...enter, text: "\r", unmodifiedText: "\r" }), keyStep("keyUp", enter));
   }
+  const results = await sendSequence(steps, sessionId);
+  if (selector && !results[0]?.result?.value) return jsonResponse(res, 200, elementNotFound(selector));
 
   jsonResponse(res, 200, { ok: true, typed: true });
 }
@@ -1038,6 +1157,10 @@ async function handleScreenshot(req, res) {
   const tabId = body.tabId || url.searchParams.get("tabId") || undefined;
   const fullPage = body.fullPage === true || url.searchParams.get("fullPage") === "true";
   const sessionId = resolveTab(tabId);
+  const capture = async (params) => {
+    const data = await shrinkPng((await sendToExtension("Page.captureScreenshot", { ...FAST_PNG, ...params }, sessionId))?.data || "");
+    return { data, bytes: Buffer.byteLength(data, "base64") };
+  };
   let fallbackError = null;
 
   if (fullPage) {
@@ -1051,26 +1174,19 @@ async function handleScreenshot(req, res) {
       if (Number.isFinite(rawWidth) && Number.isFinite(rawHeight) && rawWidth > 0 && rawHeight > 0) {
         width = Math.ceil(rawWidth);
         height = Math.ceil(rawHeight);
-        const result = await sendToExtension("Page.captureScreenshot", {
-          format: "png",
-          captureBeyondViewport: true,
-          clip: { x: 0, y: 0, width, height, scale: 1 },
-        }, sessionId);
-        const data = result?.data || "";
-        return jsonResponse(res, 200, { ok: true, data, format: "png", fullPage: true, strategy: "fullPageClip", width, height, bytes: Buffer.byteLength(data, "base64") });
+        const { data, bytes } = await capture({ captureBeyondViewport: true, clip: { x: 0, y: 0, width, height, scale: 1 } });
+        return jsonResponse(res, 200, { ok: true, data, format: "png", fullPage: true, strategy: "fullPageClip", width, height, bytes });
       }
     } catch (err) {
       fallbackError = err instanceof Error ? err.message : String(err);
     }
 
-    const result = await sendToExtension("Page.captureScreenshot", { format: "png", captureBeyondViewport: true }, sessionId);
-    const data = result?.data || "";
-    return jsonResponse(res, 200, { ok: true, data, format: "png", fullPage: true, strategy: "captureBeyondViewport", width, height, bytes: Buffer.byteLength(data, "base64"), fallbackError });
+    const { data, bytes } = await capture({ captureBeyondViewport: true });
+    return jsonResponse(res, 200, { ok: true, data, format: "png", fullPage: true, strategy: "captureBeyondViewport", width, height, bytes, fallbackError });
   }
 
-  const result = await sendToExtension("Page.captureScreenshot", { format: "png", captureBeyondViewport: false }, sessionId);
-  const data = result?.data || "";
-  jsonResponse(res, 200, { ok: true, data, format: "png", fullPage: false, strategy: "viewport", bytes: Buffer.byteLength(data, "base64") });
+  const { data, bytes } = await capture({ captureBeyondViewport: false });
+  jsonResponse(res, 200, { ok: true, data, format: "png", fullPage: false, strategy: "viewport", bytes });
 }
 
 async function handleScroll(req, res) {
@@ -1078,12 +1194,13 @@ async function handleScroll(req, res) {
   const body = await readBody(req);
   const sessionId = resolveTab(body.tabId);
   const direction = body.direction || "down";
-  const amount = body.amount || 800;
+  const amount = Number(body.amount || 800);
+  if (!Number.isFinite(amount)) return validationError(res, "amount must be a number", "amount");
   const js = direction === "bottom"
-    ? "window.scrollTo(0, document.body.scrollHeight)"
+    ? "window.scrollTo({ top: document.body.scrollHeight, behavior: 'instant' })"
     : direction === "top"
-    ? "window.scrollTo(0, 0)"
-    : `window.scrollBy(0, ${direction === "down" ? amount : -amount})`;
+    ? "window.scrollTo({ top: 0, behavior: 'instant' })"
+    : `window.scrollBy({ top: ${direction === "down" ? amount : -amount}, behavior: 'instant' })`;
   await sendToExtension("Runtime.evaluate", { expression: js, returnByValue: true }, sessionId);
   jsonResponse(res, 200, { ok: true, scrolled: true, direction });
 }
@@ -1148,30 +1265,90 @@ async function handleDownloadsClear(_req, res) {
   jsonResponse(res, 200, { ok: true, cleared });
 }
 
+
+// Browser pages can send "simple" cross-origin requests that CORS hides from
+// the page but the relay would still execute. Only originless local clients
+// (CLI, SDK, MCP) and the connected Browser Relay extension may reach /api/*,
+// and every POST must declare a JSON body so forms cannot forge one.
+// An extension Origin is trusted only when it is the connected executor's
+// runtime. While no executor is known (startup, reconnect) only reads are
+// allowed, so the extension can still probe status; automation is re-checked
+// against the executor once it has said hello.
+function trustedExtensionOrigin(origin, method = "GET") {
+  if (!origin.startsWith("chrome-extension://")) return false;
+  const runtimeId = executorInfo?.runtimeId;
+  if (!runtimeId) return method === "GET" || method === "HEAD" || method === "OPTIONS";
+  return origin === `chrome-extension://${runtimeId}`;
+}
+function untrustedApiRequest(req) {
+  const origin = req.headers.origin;
+  if (typeof origin === "string" && origin !== "" && !trustedExtensionOrigin(origin, req.method))
+    return new ApiError(403, "untrusted_origin", "Browser pages may not call the Browser Relay API", { details: { origin } });
+  const site = req.headers["sec-fetch-site"];
+  if (!origin && (site === "cross-site" || site === "same-site"))
+    return new ApiError(403, "untrusted_origin", "Cross-site browser requests may not call the Browser Relay API");
+  if (req.method === "POST" || req.method === "PUT" || req.method === "PATCH" || req.method === "DELETE") {
+    const type = String(req.headers["content-type"] || "").split(";")[0].trim().toLowerCase();
+    if (type !== "application/json")
+      return new ApiError(415, "unsupported_media_type", "Browser Relay API writes require Content-Type: application/json");
+  }
+  return null;
+}
+
 // ---------------------------------------------------------------------------
 // HTTP Server
 // ---------------------------------------------------------------------------
+// Log a plain path only: request paths that look like URLs or encoded data
+// collapse to "/" so no URL or payload reaches a log line.
+function loggablePath(path) {
+  return /^(\/[A-Za-z0-9_-]+)*\/?$/.test(path) ? path : "/";
+}
+
 const server = createServer(async (req, res) => {
-  const startTime = Date.now();
+  const startNs = process.hrtime.bigint();
   const url = new URL(req.url || "/", `http://${req.headers.host || "localhost"}`);
   const path = url.pathname;
+  const loggedPath = loggablePath(path);
 
   if (path !== "/extension/status") {
-    LOG.info("http.request", { method: req.method, path, remote: req.socket.remoteAddress || "unknown" });
+    const remote = req.socket.remoteAddress || "unknown";
+    let logged = false;
+    const logRequest = () => {
+      if (logged) return;
+      logged = true;
+      LOG.info("http.request", {
+        method: req.method,
+        path: loggedPath,
+        remote,
+        status: res.headersSent ? res.statusCode : 499,
+        durationMs: Math.round(Number(process.hrtime.bigint() - startNs) / 1e3) / 1e3,
+      });
+    };
+    res.once("finish", logRequest);
+    res.once("close", logRequest);
   }
 
   // Health probe
   if (req.method === "HEAD" && path === "/") { res.writeHead(200); res.end(); return; }
   if (req.method === "GET" && path === "/") { res.writeHead(200, { "Content-Type": "text/plain" }); res.end("OK"); return; }
 
-  // CORS for chrome-extension:// origins
+  // CORS: only the connected Browser Relay extension may make browser requests.
   const origin = req.headers.origin;
-  if (typeof origin === "string" && origin.startsWith("chrome-extension://")) {
+  const isTrustedExtensionOrigin = typeof origin === "string" && trustedExtensionOrigin(origin);
+  if (isTrustedExtensionOrigin) {
     res.setHeader("Access-Control-Allow-Origin", origin);
     res.setHeader("Vary", "Origin");
   }
   if (req.method === "OPTIONS") {
-    res.writeHead(204, { "Access-Control-Allow-Origin": origin || "*", "Access-Control-Allow-Methods": "GET, POST, HEAD, OPTIONS", "Access-Control-Allow-Headers": "content-type", "Access-Control-Max-Age": "86400" });
+    if (origin && !isTrustedExtensionOrigin) {
+      return errorResponse(res, 403, "Untrusted browser Origin", { code: "untrusted_origin" });
+    }
+    res.writeHead(204, {
+      ...(isTrustedExtensionOrigin ? { "Access-Control-Allow-Origin": origin, Vary: "Origin" } : {}),
+      "Access-Control-Allow-Methods": "GET, POST, HEAD, OPTIONS",
+      "Access-Control-Allow-Headers": "content-type",
+      "Access-Control-Max-Age": "86400",
+    });
     res.end(); return;
   }
 
@@ -1196,12 +1373,35 @@ const server = createServer(async (req, res) => {
 
   // All /api/* routes
   if (path.startsWith("/api/")) {
+    const rejection = untrustedApiRequest(req);
+    if (rejection) {
+      LOG.warn("http.rejected", { method: req.method, path: loggedPath, code: rejection.code });
+      return writeError(res, rejection);
+    }
     if (isAutomationPath(path)) {
       try {
-        await ensureExtension();
-        if (executorInfo?.protocolVersion !== PROTOCOL_VERSION)
-          throw new ApiError(409,'protocol_mismatch','The running Chrome extension does not advertise protocol 2. Reload the matching Browser Relay extension; restarting the daemon alone is insufficient.',{details:{requiredProtocol:PROTOCOL_VERSION,executor:executorInfo}});
-        const body = req.method === "POST" ? await readBody(req) : {};
+        if (path === "/api/batch" && !experimentalEnabled("batch")) throw featureDisabled("batch", "/api/batch");
+        // Pin a browser-originated request to the executor that is connected
+        // now, not whichever extension was trusted while none was known.
+        const checkExecutor = () => {
+          if (typeof origin === "string" && origin !== "" && origin !== `chrome-extension://${executorInfo?.runtimeId}`)
+            throw new ApiError(403, "untrusted_origin", "Only the connected Browser Relay extension may call the automation API", { details: { origin } });
+          if (executorInfo?.protocolVersion !== PROTOCOL_VERSION)
+            throw new ApiError(409,'protocol_mismatch','The running Chrome extension does not advertise protocol 2. Reload the matching Browser Relay extension; restarting the daemon alone is insufficient.',{details:{requiredProtocol:PROTOCOL_VERSION,executor:executorInfo}});
+        };
+        await ensureExecutor();
+        if (req.aborted || res.destroyed) return;
+        checkExecutor();
+        const checkedExecutor = executorInfo;
+        const body = req.method === "POST" ? await readBody(req, path === "/api/batch" ? MAX_BATCH_BODY_SIZE : MAX_BODY_SIZE) : {};
+        // The executor can reconnect (possibly as another extension) while the
+        // body is read: check its identity again immediately before dispatch.
+        if (executorInfo !== checkedExecutor) {
+          await ensureExecutor();
+          if (req.aborted || res.destroyed) return;
+          checkExecutor();
+        }
+        requireExecutorFeatures(path, body);
         const taskRequest = isTaskRequest(req.method, path);
         const taskId = taskRequest ? (req.method === "GET" ? url.searchParams.get("taskId") : body.taskId) || `job_${randomUUID()}` : null;
         const sessionId = req.method === "GET" ? url.searchParams.get("sessionId") : body.sessionId;
@@ -1216,7 +1416,7 @@ const server = createServer(async (req, res) => {
         };
         res.once("close", cancel);
         try {
-          const result = await sendToExtension("BrowserRelay.automation", {method:req.method,path:url.pathname + url.search,body});
+          const result = await shrinkShot(await sendToExtension("BrowserRelay.automation", {method:req.method,path:url.pathname + url.search,body}));
           if (!res.destroyed) return jsonResponse(res, result.ok === false ? result.status || 400 : 200, result);
         } catch (error) {
           cancel();
@@ -1263,9 +1463,8 @@ const server = createServer(async (req, res) => {
       const querySession = new URL(req.url, "http://localhost").searchParams.get("sessionId") || undefined;
       try { await leaseContext.run({ sessionId: querySession }, () => handler(req, res)); }
       catch (err) {
-        const message = err instanceof Error ? err.message : String(err);
         const status = err instanceof ApiError ? err.status : 500;
-        LOG.error("api.error", { path, status, error: message });
+        LOG.error("api.error", { path: loggedPath, status });
         writeError(res, err);
       }
       return;
@@ -1282,7 +1481,114 @@ const server = createServer(async (req, res) => {
 // ---------------------------------------------------------------------------
 const wss = new WebSocketServer({ noServer: true });
 const cdpWss = new WebSocketServer({ noServer: true, maxPayload: 16 * 1024 * 1024 });
+const clientWss = new WebSocketServer({ noServer: true, maxPayload: 4 * 1024 * 1024 });
 cdpWss.on("connection", (ws) => cdpBridge.connect(ws));
+
+// Refuse fields the connected executor would silently ignore.
+function requireExecutorFeatures(path, body) {
+  const wantsUrl = (path === "/api/actions" && body?.expectUrl !== undefined) ||
+    (path === "/api/batch" && Array.isArray(body?.requests) && body.requests.some((r) => r?.body?.expectUrl !== undefined));
+  if (wantsUrl && !executorInfo?.features?.includes("expect-url"))
+    throw new ApiError(409, "executor_upgrade_required", "The connected extension does not enforce expectUrl; reload the matching Browser Relay extension", { details: { feature: "expect-url" } });
+}
+
+function cancelExtensionTask(taskId, sessionId) {
+  void sendToExtension("BrowserRelay.automation", {
+    method: "POST",
+    path: `/api/tasks/${encodeURIComponent(taskId)}/cancel`,
+    body: { sessionId },
+  }).catch(() => {});
+}
+
+const MAX_WS_PENDING = 64;
+const isLoopbackAddress = (addr) => /^(127\.|::1$|::ffff:127\.)/.test(String(addr || ""));
+
+clientWss.on("connection", (ws) => {
+  const inflight = new Map();
+  const pending = new Set();
+  const reply = (msg) => { if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(msg)); };
+  ws.on("message", async (raw) => {
+    let req;
+    try { req = JSON.parse(typeof raw === "string" ? raw : raw.toString()); }
+    catch { return reply({ id: null, ok: false, status: 400, code: "invalid_request", message: "WS RPC frames must be JSON" }); }
+    // Validate the envelope before touching any field.
+    const id = req?.id;
+    if (!req || typeof req !== "object" || !((typeof id === "string" && id.length <= 128) || Number.isSafeInteger(id))
+        || (req.method !== undefined && typeof req.method !== "string") || typeof req.path !== "string"
+        || (req.body !== undefined && req.body !== null && (typeof req.body !== "object" || Array.isArray(req.body)))) {
+      return reply({ id: typeof id === "string" || Number.isSafeInteger(id) ? id : null, ok: false, status: 400, code: "invalid_request", message: "WS RPC needs {id: string|integer, method?: string, path: string, body?: object}" });
+    }
+    const method = (req.method || "GET").toUpperCase();
+    const rawPath = req.path;
+    const body = req.body ? { ...req.body } : {};
+    if (!rawPath.startsWith("/api/") || !["GET", "POST"].includes(method))
+      return reply({ id, ok: false, status: 400, code: "invalid_request", message: "Invalid WS RPC request" });
+    if (pending.has(id))
+      return reply({ id, ok: false, status: 409, code: "duplicate_request_id", message: "A request with this id is still pending on this connection" });
+    if (pending.size >= MAX_WS_PENDING)
+      return reply({ id, ok: false, status: 429, code: "too_many_pending", message: `At most ${MAX_WS_PENDING} pending requests per connection` });
+    pending.add(id);
+    let url;
+    try { url = new URL(rawPath, "http://relay.local"); }
+    catch { pending.delete(id); return reply({ id, ok: false, status: 400, code: "invalid_request", message: "Invalid path" }); }
+    const path = url.pathname;
+    try {
+      if (method === "GET" && path === "/api/debug") {
+        const result = { ok: true, version: RELAY_VERSION, host: RELAY_HOST, port: RELAY_PORT, connected: extensionConnected(), tabCount: connectedTargets.size, uptimeSeconds: Math.floor((Date.now() - serverStartTime) / 1000), commandsSent, executor: executorInfo, stale: executorStale() };
+        if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ id, ok: true, status: 200, result }));
+        return;
+      }
+      if (method === "GET" && path === "/api/tabs") {
+        const tabs = [];
+        for (const t of connectedTargets.values()) tabs.push({ id: t.tabId, title: t.targetInfo?.title || "", url: t.targetInfo?.url || "" });
+        if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ id, ok: true, status: 200, result: { ok: true, tabs } }));
+        return;
+      }
+      if (path === "/api/batch" && !experimentalEnabled("batch")) throw featureDisabled("batch", "/api/batch");
+      if (!isAutomationPath(path)) {
+        throw new ApiError(404, "endpoint_not_found", `WS RPC supports /api/tabs, /api/debug, and automation paths; got ${path}`);
+      }
+      await ensureExecutor();
+      // The client may have gone while we waited for the executor; never
+      // start work nobody can see or cancel.
+      if (ws.readyState !== WebSocket.OPEN) return;
+      if (executorInfo?.protocolVersion !== PROTOCOL_VERSION)
+        throw new ApiError(409, "protocol_mismatch", "The running Chrome extension does not advertise protocol 2.");
+      requireExecutorFeatures(path, body);
+      const taskRequest = isTaskRequest(method, path);
+      const taskId = taskRequest ? (method === "GET" ? url.searchParams.get("taskId") : body.taskId) || `job_${randomUUID()}` : null;
+      const sessionId = method === "GET" ? url.searchParams.get("sessionId") : body.sessionId;
+      if (taskId) {
+        if (method === "GET") url.searchParams.set("taskId", taskId);
+        else body.taskId = taskId;
+        inflight.set(id, { taskId, sessionId });
+      }
+      const result = await shrinkShot(await sendToExtension("BrowserRelay.automation", { method, path: url.pathname + url.search, body }));
+      inflight.delete(id);
+      if (ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({ id, ok: result?.ok !== false, status: result?.ok === false ? result.status || 400 : 200, ...(taskId ? { taskId } : {}), result }));
+      }
+    } catch (err) {
+      const entry = inflight.get(id);
+      inflight.delete(id);
+      // Same contract as HTTP: a relay-side failure or timeout must not leave
+      // the browser task running behind the caller's back.
+      if (entry) cancelExtensionTask(entry.taskId, entry.sessionId);
+      if (ws.readyState === WebSocket.OPEN) {
+        const status = err instanceof ApiError ? err.status : 500;
+        const code = err instanceof ApiError ? err.code : "internal_error";
+        ws.send(JSON.stringify({ id, ok: false, status, code, message: err instanceof Error ? err.message : String(err), ...(entry ? { taskId: entry.taskId, cancellationRequested: true } : {}) }));
+      }
+    } finally {
+      pending.delete(id);
+    }
+  });
+  ws.on("close", () => {
+    for (const { taskId, sessionId } of inflight.values()) cancelExtensionTask(taskId, sessionId);
+    inflight.clear();
+  });
+  ws.on("error", () => {});
+});
 
 server.on("upgrade", (req, socket, head) => {
   const url = new URL(req.url || "/", `http://${req.headers.host || "localhost"}`);
@@ -1292,6 +1598,15 @@ server.on("upgrade", (req, socket, head) => {
     // Browser pages cannot open an unrestricted debugger WebSocket via Origin.
     if (req.headers.origin) { socket.write("HTTP/1.1 403 Forbidden\r\n\r\n"); socket.destroy(); return; }
     cdpWss.handleUpgrade(req,socket,head,(ws)=>cdpWss.emit("connection",ws,req));
+    return;
+  }
+
+  if (pathname === "/ws") {
+    if (!experimentalEnabled("ws")) { socket.write("HTTP/1.1 404 Not Found\r\n\r\n"); socket.destroy(); return; }
+    // Unauthenticated automation endpoint: loopback peers only, whatever the
+    // bind host, and never from a browser page.
+    if (req.headers.origin || !isLoopbackAddress(req.socket.remoteAddress)) { socket.write("HTTP/1.1 403 Forbidden\r\n\r\n"); socket.destroy(); return; }
+    clientWss.handleUpgrade(req, socket, head, (ws) => clientWss.emit("connection", ws, req));
     return;
   }
 

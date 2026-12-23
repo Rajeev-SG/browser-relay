@@ -4,6 +4,7 @@ import {
   remoteHttpBase,
 } from "./remote-protocol.js";
 import { randomUUID } from "node:crypto";
+import { isLoopback, loopbackFetch } from "./loopback-http.js";
 import { isAutomationPath, isTaskRequest } from "../extension/protocol.js";
 
 export class BrowserRelayError extends Error {
@@ -13,10 +14,51 @@ export class BrowserRelayError extends Error {
     this.payload = payload;
   }
 }
+
+// Plain-HTTP loopback/LAN requests go through node:http: the first global
+// fetch() in a process loads undici (~19 ms vs ~13 ms for node:http), which is
+// most of what a one-shot CLI call spends before it can talk to the relay.
+// https and the remote hub keep using fetch. Errors are shaped like fetch's
+// (TypeError "fetch failed", no .code, abort reason preserved) so callers and
+// error mapping are unchanged.
+async function httpFetch(target, { method, headers, body, signal }) {
+  const { default: http } = await import("node:http");
+  return new Promise((resolve, reject) => {
+    if (signal.aborted) return reject(signal.reason);
+    const req = http.request(target, { method, headers }, (res) => {
+      const chunks = [];
+      res.on("data", (c) => chunks.push(c));
+      res.on("error", fail);
+      res.on("end", () => {
+        signal.removeEventListener("abort", onAbort);
+        const text = Buffer.concat(chunks).toString("utf8");
+        resolve({
+          ok: res.statusCode >= 200 && res.statusCode < 300,
+          status: res.statusCode,
+          json: async () => JSON.parse(text),
+        });
+      });
+    });
+    const onAbort = () => {
+      req.destroy();
+      reject(signal.reason);
+    };
+    const fail = (cause) => {
+      signal.removeEventListener("abort", onAbort);
+      if (signal.aborted) return reject(signal.reason);
+      reject(new TypeError("fetch failed", { cause }));
+    };
+    signal.addEventListener("abort", onAbort, { once: true });
+    req.on("error", fail);
+    req.end(body);
+  });
+}
+
 export function createTransport({
   url = process.env.BROWSER_RELAY_URL || "http://127.0.0.1:18795",
   remoteDeviceId = process.env.BROWSER_RELAY_REMOTE_DEVICE_ID,
   remoteHost = process.env.BROWSER_RELAY_REMOTE_HOST || DEFAULT_REMOTE_HOST,
+  oneShot = false, // a process that exits after a call or two: skip node:http
 } = {}) {
   const remote = remoteDeviceId ? parseRemoteDeviceId(remoteDeviceId) : null;
   const request = async (method, path, body, { signal, timeoutMs = 35000 } = {}) => {
@@ -40,10 +82,12 @@ export function createTransport({
       timeoutMs,
     );
     try {
-      const response = await fetch(
-        remote
-          ? `${remoteHttpBase(remoteHost)}/v1/rpc`
-          : `${url.replace(/\/$/, "")}${path}`,
+      const target = remote
+        ? `${remoteHttpBase(remoteHost)}/v1/rpc`
+        : `${url.replace(/\/$/, "")}${path}`;
+      const send = !/^http:/i.test(target) ? fetch : oneShot && isLoopback(target) ? loopbackFetch : httpFetch;
+      const response = await send(
+        target,
         {
           method: remote ? "POST" : method,
           headers: {
@@ -97,6 +141,131 @@ export function createTransport({
     } finally {
       clearTimeout(timer);
       signal?.removeEventListener("abort", abort);
+    }
+  };
+  return request;
+}
+// `ws` is only needed by the WebSocket transport; loading it eagerly cost every
+// SDK/CLI process ~9 ms of startup for HTTP-only callers.
+const WS_OPEN = 1; // WebSocket.OPEN
+let wsModule;
+const loadWebSocket = async () => (wsModule ||= (await import("ws")).WebSocket);
+
+export function createWsTransport({
+  url = process.env.BROWSER_RELAY_URL || "http://127.0.0.1:18795",
+} = {}) {
+  const wsUrl = url.replace(/^http/i, "ws").replace(/\/$/, "") + "/ws";
+  let socket = null;
+  let connectPromise = null;
+  let nextId = 1;
+  const inflight = new Map();
+
+  const ensureOpen = () => {
+    if (socket && socket.readyState === WS_OPEN) return Promise.resolve(socket);
+    if (connectPromise) return connectPromise;
+    connectPromise = loadWebSocket().then((WebSocket) => new Promise((resolve, reject) => {
+      const ws = new WebSocket(wsUrl);
+      const timer = setTimeout(() => {
+        try { ws.terminate(); } catch {}
+        reject(new BrowserRelayError({ code: "ws_connect_timeout", message: "WS transport connect timeout" }));
+      }, 5000);
+      ws.once("open", () => {
+        clearTimeout(timer);
+        socket = ws;
+        ws.on("message", (raw) => {
+          let msg;
+          try { msg = JSON.parse(typeof raw === "string" ? raw : raw.toString()); } catch { return; }
+          const entry = inflight.get(msg.id);
+          if (!entry) return;
+          if (msg.ok === false) {
+            entry.reject(new BrowserRelayError({ ...(msg.result || msg), ...(msg.taskId ? { taskId: msg.taskId } : {}) }));
+          } else {
+            entry.resolve(msg.result);
+          }
+        });
+        ws.on("close", () => {
+          if (socket === ws) socket = null;
+          for (const entry of [...inflight.values()])
+            entry.reject(new BrowserRelayError({ code: "transport_closed", message: "WS transport closed" }));
+        });
+        ws.on("error", () => {});
+        resolve(ws);
+      });
+      ws.once("error", (err) => {
+        clearTimeout(timer);
+        reject(new BrowserRelayError({ code: "transport_error", message: err.message }));
+      });
+    })).finally(() => {
+      connectPromise = null;
+    });
+    return connectPromise;
+  };
+
+  const rpc = (ws, method, path, body, { signal, timeoutMs = 35000 } = {}) => {
+    const id = nextId++;
+    return new Promise((resolve, reject) => {
+      let timer;
+      const settle = (fn, value) => {
+        if (!inflight.has(id) && timer === undefined) return;
+        inflight.delete(id);
+        clearTimeout(timer);
+        timer = undefined;
+        signal?.removeEventListener("abort", onAbort);
+        fn(value);
+      };
+      const onAbort = () => settle(reject, new BrowserRelayError({ code: "request_cancelled", message: "Request cancelled" }));
+      if (signal?.aborted) return reject(new BrowserRelayError({ code: "request_cancelled", message: "Request cancelled" }));
+      timer = setTimeout(() => settle(reject, new BrowserRelayError({ code: "request_timeout", message: "WS RPC request timed out" })), timeoutMs);
+      signal?.addEventListener("abort", onAbort, { once: true });
+      inflight.set(id, { resolve: (v) => settle(resolve, v), reject: (e) => settle(reject, e) });
+      try { ws.send(JSON.stringify({ id, method, path, body: body ?? {} })); }
+      catch (error) { settle(reject, new BrowserRelayError({ code: "transport_error", message: error.message })); }
+    });
+  };
+
+  const request = async (method, path, body, { signal, timeoutMs = 35000 } = {}) => {
+    if (signal?.aborted) throw new BrowserRelayError({ code: "request_cancelled", message: "Request cancelled" });
+    const query = new URL(path, "http://relay.local");
+    let taskId, sessionId;
+    if (isTaskRequest(method, query.pathname)) {
+      taskId = (method === "GET" ? query.searchParams.get("taskId") : body?.taskId) || `job_${randomUUID()}`;
+      sessionId = (method === "GET" ? query.searchParams.get("sessionId") : body?.sessionId) || undefined;
+      if (method === "GET") {
+        query.searchParams.set("taskId", taskId);
+        path = query.pathname + query.search;
+      } else body = { ...body, taskId };
+    }
+    const ws = await ensureOpen();
+    try {
+      return await rpc(ws, method, path, body, { signal, timeoutMs });
+    } catch (error) {
+      if (!taskId || !["request_cancelled", "request_timeout"].includes(error.code)) throw error;
+      // Dropping the waiter does not stop Chrome. Cancel the task (and, for
+      // a batch, its children) and hand back how far it got.
+      let task, cancellationError;
+      try {
+        ({ task } = await rpc(socket && socket.readyState === WS_OPEN ? socket : await ensureOpen(), "POST",
+          `/api/tasks/${encodeURIComponent(taskId)}/cancel`, { sessionId }, { timeoutMs: 2500 }));
+      } catch (cancelError) {
+        cancellationError = cancelError.code || "transport_error";
+      }
+      throw new BrowserRelayError({
+        ok: false,
+        code: error.code,
+        message: error.message,
+        retryable: false,
+        taskId,
+        sessionId,
+        task,
+        cancellationRequested: !!task,
+        cancellationError,
+      });
+    }
+  };
+  request.close = () => {
+    if (socket) {
+      try { socket.close(); } catch {}
+      socket = null;
     }
   };
   return request;
@@ -287,6 +456,20 @@ export function createBrowser({
     tab,
     open: async (url) =>
       tab((await request("POST", "/api/tabs/create", { url })).tabId),
+    // Children carry the caller's session where the executor reads it: the
+    // query string for GET, the body otherwise.
+    batch: (requests, options = {}) =>
+      request("POST", "/api/batch", {
+        requests: requests.map((r) => {
+          if (String(r.method || "POST").toUpperCase() === "GET") {
+            const q = new URL(r.path, "http://relay.local");
+            if (!q.searchParams.has("sessionId")) q.searchParams.set("sessionId", sessionId);
+            return { ...r, path: q.pathname + q.search };
+          }
+          return { ...r, body: r.body && typeof r.body === "object" ? { sessionId, ...r.body } : { sessionId } };
+        }),
+        parallel: options.parallel !== false,
+      }, options),
     capabilities: () => request("GET", "/api/capabilities"),
     tasks: {
       get: async (id) =>

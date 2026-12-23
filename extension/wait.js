@@ -57,9 +57,10 @@ export function normalizeWaitOptions(input = {}) {
   };
 }
 
-export function buildWaitExpression(selector, state) {
+export const buildWaitExpression = (selector, state) => `(() => { const __browserRelayWait = true; return ${waitCheck(selector, state)}; })()`;
+
+function waitCheck(selector, state) {
   return `(() => {
-    const __browserRelayWait = true;
     try {
       const nodes = Array.from(document.querySelectorAll(${JSON.stringify(selector)}));
       const isVisible = (element) => {
@@ -86,4 +87,28 @@ export function buildWaitExpression(selector, state) {
       };
     }
   })()`;
+}
+
+// Resolves true as soon as the page itself sees the same condition become true
+// after a DOM change. Callers keep polling: this only shortens the gap between
+// polls, and CSS-only changes or lost watchers are still caught by the poll.
+export function buildWaitWatch(selector, state, timeoutMs) {
+  return `new Promise(resolve => {
+    const check = () => ${waitCheck(selector, state)};
+    let last = -Infinity, later = null;
+    const probe = () => {
+      later = null;
+      last = performance.now();
+      if (check().matched) finish(true);
+    };
+    // A page that mutates constantly is probed at most every 8 ms.
+    const observer = new MutationObserver(() => {
+      if (performance.now() - last >= 8) probe();
+      else later ??= setTimeout(probe, 8);
+    });
+    const finish = value => { observer.disconnect(); clearTimeout(later); clearTimeout(end); resolve(value); };
+    const end = setTimeout(finish, ${timeoutMs}, false);
+    observer.observe(document, { childList: true, subtree: true, attributes: true, characterData: true });
+    probe();
+  })`;
 }
