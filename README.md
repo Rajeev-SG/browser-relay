@@ -139,9 +139,9 @@ something unexpected, the group stops there and says how far it got.
   for a whole task.
 - Handing browser work to a second, fresh agent gave no real gain (1.0x to 1.1x).
   Small decision models as pilots failed our accuracy marks.
-- In a stress test of rapid page loads, Chromium 153 crashed 3 times in 20,262
-  loads with an earlier version of this speed work and never in 26,806 without
-  it. The cause is not known.
+- In a stress test of very rapid page loads, Chromium itself crashed a few
+  times with an earlier version of this speed work and never without it. The
+  cause is not known.
 - On Windows the check on which extension is connecting is not applied; web
   pages are still refused there.
 - Builds are not published to npm.
