@@ -27,6 +27,7 @@ export const VARIANTS = {
   nolook: { relay: "nolook", guide: "live", lean: false },
   steps: { relay: "steps", guide: "new", lean: false },
   all: { relay: "all", guide: "new", lean: true },
+  both: { relay: "both", guide: "new", lean: false },
 };
 
 const DELEGATE = `# Browser jobs

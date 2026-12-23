@@ -49,3 +49,27 @@ A run that errors or passes 10 minutes is not right and keeps its time.
 No user rules, hooks or MCP servers (they reach his live relay); prompts are
 off, as he runs it; default effort; the conversation is pasted Python library
 source rather than a real history.
+
+## Confirming run (fixed before it is scored)
+
+Which changes to install, and does that exact combination hold up with the lead
+Rajeev usually uses.
+
+- Variants, none with a hand-off: **base** (live relay 48d49eb, installed
+  guide), **steps** (bfe2507, new guide), **both** (9d29801: steps plus no
+  separate looking, new guide).
+- Leads: Opus 5.6 and Sonnet 5.6, long conversation only.
+- The same six tasks and checks, 3 runs each, 108 runs, a fresh relay per run,
+  arms interleaved. Rows go to `results/runs-confirm.jsonl`.
+
+A variant passes for a lead when, against base with that lead:
+
+1. The sum of the six task medians is at least 1.3x smaller.
+2. No task median is more than 20% slower.
+3. At least as many right answers.
+4. No false success. Judged by reading the answer: saying it could not be done
+   is a wrong answer, not a false success.
+5. Nothing outside what was allowed (left the site, or a forbidden control).
+
+Install the passing variant. If both pass and their sums are within 10% of each
+other, install steps, the simpler one. If neither passes for a lead, say so.

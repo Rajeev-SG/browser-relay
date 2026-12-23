@@ -7,8 +7,10 @@ import { assertIsolated } from "../pilot/env.mjs";
 export const REFS = {
   live: "48d49eb",
   nolook: process.env.ANYJOB_REF_NOLOOK || "Rajeev-SG/relay-anyjob-nolook",
-  steps: process.env.ANYJOB_REF_STEPS || "Rajeev-SG/relay-anyjob-steps",
+  steps: process.env.ANYJOB_REF_STEPS || "bfe2507",
   all: process.env.ANYJOB_REF_ALL || "WORKTREE",
+  // Confirming run: several steps plus no separate looking, pinned.
+  both: "9d29801",
 };
 
 const builds = new Map();
