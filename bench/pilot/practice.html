@@ -1,0 +1,18 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><title>Practice: room booking</title><style>body{font:15px system-ui;margin:24px}input,select,button{font:inherit;padding:6px}</style>
+<h1 id="h">Book a room</h1><div id="app"></div><p id="out" role="status"></p>
+<script>
+const app=document.getElementById('app'),out=document.getElementById('out');
+const pages=[
+ ()=>`<label>Organiser <input id="v"></label> <button>Continue</button>`,
+ ()=>`<p>Pick the Atrium room.</p><label>Room <select id="v"><option value="">Choose</option><option>Library</option><option>Atrium</option></select></label> <button>Continue</button>`,
+ ()=>`<p>Tick the catering box first.</p><label><input type="checkbox" id="v"> Catering needed</label> <button>Continue</button>`,
+ ()=>`<p>Open the parking details first.</p><button type="button" aria-expanded="false" onclick="this.setAttribute('aria-expanded','true');d.hidden=false">Parking details</button><div id="d" hidden>Bay 4.</div> <button>Continue</button>`,
+ ()=>`<label>Note <input id="v"></label><p>Press Enter in the note box to add it.</p><ul id="notes"></ul> <button>Continue</button>`,
+ ()=>`<button type="button" onclick="setTimeout(()=>ok.hidden=false,150)">Reserve</button> <button type="button" id="ok" hidden onclick="finish()">Yes, reserve</button>`];
+let i=0;const seen=[];
+function show(){app.innerHTML=`<form id="f">${pages[i]()}</form>`;const f=document.getElementById('f');
+ f.onsubmit=e=>{e.preventDefault();const v=document.getElementById('v');seen.push(v?(v.type==='checkbox'?v.checked:v.value):'');i++;show()};
+ const v=document.getElementById('v');if(i===4)v.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();const li=document.createElement('li');li.textContent=v.value;notes.append(li);seen.push(v.value);v.value=''}}}
+function finish(){app.textContent='';out.textContent='Booked: ref PR-'+seen.join('').length}
+show();
+</script></html>
