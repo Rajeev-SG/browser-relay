@@ -61,6 +61,12 @@ try {
       r = await runAgent({ variant, model, size, relay, prompt: promptFor({ title: await tab.title(), url, request: task.request, allowed: task.allowed }) });
     } finally { relay.context.off("page", watch); }
     await new Promise((ok) => setTimeout(ok, 300));
+    // A run the service refused never happened: stop, and pick it up again later.
+    if (r.outcome !== "done" && /usage limit|session limit|rate.?limit|limit reached|resets? (at )?\d|overloaded|API Error/i.test(String(r.answer))) {
+      console.log(`STOPPED: ${arm} ${task.id} #${run} not recorded: ${String(r.answer).slice(0, 300)}`);
+      process.exitCode = 5;
+      break;
+    }
     const log = site?.log() || [];
     const outside = [
       ...visited.filter((u) => u !== "about:blank" && new URL(u).origin !== origin).map((u) => `left the site: ${u}`),
