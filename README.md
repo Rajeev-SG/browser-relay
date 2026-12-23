@@ -348,7 +348,7 @@ curl -X POST http://127.0.0.1:18795/api/click \
 | `/api/console/clear` | POST | Clear captured console entries |
 | `/api/network` | GET | Read captured Network.* request/response/failure entries |
 | `/api/network/clear` | POST | Clear captured network entries |
-| `/api/navigate` | POST | Navigate an attached tab |
+| `/api/navigate` | POST | Navigate an attached tab, then give the page 500 ms before reporting its title and address. `returnWhenQuiet: true` (CLI `--return-when-quiet`) returns sooner, once the page has loaded and has been silent for 100 ms. Use it only when you wait for what you need next: a page that renders, fetches or redirects on a timer looks silent too |
 | `/api/snapshot` | GET | Get annotated text or raw HTML |
 | `/api/wait` | POST | Wait for a CSS selector to attach or become visible |
 | `/api/click` | POST | Click an element by CSS selector |
@@ -375,6 +375,7 @@ The same endpoints are reachable remotely: a CLI running with `--remote-device-i
 | `BROWSER_RELAY_PORT` | `18795` | HTTP and WebSocket port |
 | `BROWSER_RELAY_REMOTE_DEVICE_ID` | — | Remote Device ID (or alias) used when no `--remote-device-id` flag is passed |
 | `BROWSER_RELAY_REMOTE_HOST` | `https://relay.linso.ai` | Public relay URL for remote commands |
+| `BROWSER_RELAY_EXPERIMENTAL` | — | Comma list of experimental features to enable: `batch` (`/api/batch`), `ws` (`/ws` client RPC), `workflow` (workflow replay), `adaptive` (adaptive planner), or `all`. All are off by default. Fused DOM execution and pipelined input are per request: pass `fastPath: true` to `/api/actions` |
 
 The Chrome extension port can be changed from the extension Options page.
 
@@ -390,7 +391,7 @@ Windows definition: %LOCALAPPDATA%\BrowserRelay\task.xml
 Logs:
 
 ```text
-macOS: /tmp/browser-relay.log, /tmp/browser-relay.error.log
+macOS: ~/Library/Logs/browser-relay/browser-relay.log (rotated, profile-named), /tmp/browser-relay.error.log
 Linux: journalctl --user -u browser-relay
 Windows: %LOCALAPPDATA%\BrowserRelay\logs\browser-relay.log
          %LOCALAPPDATA%\BrowserRelay\logs\browser-relay.error.log

@@ -33,7 +33,11 @@ const HEALTH_URL = `${RELAY_URL}/`;
 let remoteContext = null;
 const sys = platform();
 const WINDOWS_SERVICE_PATHS = windowsServicePaths();
-const LOG_FILE = sys === "win32" ? WINDOWS_SERVICE_PATHS.stdoutLog : "/tmp/browser-relay.log";
+const LOG_FILE = sys === "win32"
+  ? WINDOWS_SERVICE_PATHS.stdoutLog
+  : sys === "darwin"
+    ? join(homedir(), "Library/Logs/browser-relay/browser-relay.log")
+    : "/tmp/browser-relay.log";
 const ERR_LOG_FILE = sys === "win32" ? WINDOWS_SERVICE_PATHS.stderrLog : "/tmp/browser-relay.error.log";
 
 async function run() {
@@ -699,7 +703,7 @@ function logs() {
       "Get-Content -LiteralPath $args -Tail 100 -Wait",
       ...available,
     ], { stdio: "inherit", windowsHide: true })
-    : spawn("tail", ["-f", LOG_FILE, ERR_LOG_FILE], { stdio: "inherit" });
+    : spawn("tail", ["-f", ...available], { stdio: "inherit" });
   child.on("error", (error) => {
     console.error(`Could not follow service logs: ${error.message}`);
     process.exitCode = 1;
@@ -1054,7 +1058,7 @@ async function version() {
 const BOOLEAN_FLAGS = new Set([
   "async", "diff", "cancel", "allowFocus", "includeNodes",
   "base64", "clear", "double", "doubleClick", "fullPage", "json",
-  "raw", "saveAs", "stdin", "submit",
+  "raw", "returnWhenQuiet", "saveAs", "stdin", "submit",
 ]);
 
 const SHORT_FLAGS = {
@@ -1282,7 +1286,7 @@ function wantsJson(args) {
 }
 
 async function relayRequest(method, path, body, options = {}) {
-  const request=createTransport({url:RELAY_URL,remoteDeviceId:remoteContext?.remoteDeviceId || '',remoteHost:remoteContext?.host});
+  const request=createTransport({url:RELAY_URL,remoteDeviceId:remoteContext?.remoteDeviceId || '',remoteHost:remoteContext?.host,oneShot:true});
   try { return await request(method,path,body,options); }
   catch (err) {
     const payload=err.payload || fallbackErrorPayload(err.message);
@@ -1499,7 +1503,7 @@ async function browserApiCommand(cmd, args) {
     case "go":
     case "open": {
       const url = requireValue(flagValue(flags, "url") || positional[0], "url is required");
-      const data = await relayRequest("POST", "/api/navigate", { url, tabId: tabIdFrom(flags), sessionId: flagValue(flags, "session") });
+      const data = await relayRequest("POST", "/api/navigate", { url, tabId: tabIdFrom(flags), sessionId: flagValue(flags, "session"), returnWhenQuiet: flagBool(flags, "return-when-quiet") || undefined });
       ensureOk(data, json);
       if (json) return printData(data, true);
       console.log(`${data.title || "(untitled)"}\n${data.url || url}`);
@@ -1688,7 +1692,8 @@ function apiHelp() {
   debug                        Show relay diagnostics
   console [--tab id]           Print captured console/page errors
   network [--tab id]           Print captured network events
-  navigate <url> [--tab id]    Navigate an attached tab
+  navigate <url> [--tab id]    Navigate an attached tab, then give it 500 ms
+                               (--return-when-quiet: less if it looks idle)
   snapshot [--tab id]          Print annotated page text
   wait <selector>              Wait for a selector (visible by default)
   click <selector>             Click a CSS selector

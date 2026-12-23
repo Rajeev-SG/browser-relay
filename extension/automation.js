@@ -1,7 +1,7 @@
 import { createTaskQueue, TaskError, checkCancelled, pause } from "./tasks.js";
 import { observationRecords, textPage } from "./observations.js";
 import { createSessions } from "./sessions.js";
-import { PROTOCOL_VERSION, FEATURES } from "./protocol.js";
+import { FAST_PNG, PROTOCOL_VERSION, FEATURES, isAutomationPath, isTaskRequest, urlPatternError, matchesUrlPattern } from "./protocol.js";
 
 const valueOf = (v) => v?.value;
 const compact = (s, n = 180) =>
@@ -33,6 +33,7 @@ const ACTIONS = new Set([
   "check",
   "navigate",
   "focus",
+  "assert",
 ]);
 const NODE_FUNCTION = `function(operation, args) {
   if (!this.isConnected) return {error:'stale_ref'};
@@ -48,8 +49,7 @@ const NODE_FUNCTION = `function(operation, args) {
       target=root.host;
     }
   };
-  if (operation === 'hitTest') return {hittable:hitTest(args.x,args.y)};
-  if (operation === 'prepare') {
+  const runPrepare = () => {
     const chain=[];
     for(let n=element;n;n=n.parentElement||n.getRootNode().host)chain.push([n,n.scrollLeft,n.scrollTop]);
     const beforeX=view.scrollX, beforeY=view.scrollY;
@@ -59,7 +59,86 @@ const NODE_FUNCTION = `function(operation, args) {
     return {visible, disabled:element.matches(':disabled') || !!element.closest('[aria-disabled="true"]'),
       obscured:!hitTest(r.x+r.width/2,r.y+r.height/2), x:r.x+r.width/2, y:r.y+r.height/2, width:r.width, height:r.height, clientLeft:element.clientLeft, clientTop:element.clientTop,
       scrolled:beforeX!==view.scrollX||beforeY!==view.scrollY||chain.some(([n,x,y])=>n.scrollLeft!==x||n.scrollTop!==y),
-      background:view.document.visibilityState==='hidden'};
+      background:view.document.visibilityState==='hidden',
+      viewport:{width:view.innerWidth,height:view.innerHeight}};
+  };
+  const runFocus = (a) => {
+    const editable=this.isContentEditable || this.tagName==='TEXTAREA' || (this.tagName==='INPUT' && ['text','search','email','tel','url','password','number'].includes(this.type));
+    if(!editable || this.readOnly) return {error:'not_editable'};
+    this.focus();
+    const active=this.getRootNode().activeElement;
+    if(active!==this && !this.contains(active)) return {error:'focus_failed'};
+    if (a.clear) {
+      if (typeof this.select==='function') this.select();
+      else if (this.isContentEditable) { const r=view.document.createRange(); r.selectNodeContents(this); const s=view.getSelection();s.removeAllRanges();s.addRange(r); }
+      else return {error:'not_editable'};
+    }
+    return true;
+  };
+  const runSelect = (a) => {
+    if (this.tagName!=='SELECT') return {error:'not_select'};
+    const values=Array.isArray(a.value)?a.value:[a.value];
+    if (values.some(v=>!Array.from(this.options).some(o=>o.value===v))) return {error:'option_not_found'};
+    if (!this.multiple && values.length>1) return {error:'not_multiple_select'};
+    if (Array.from(this.options).some(o=>values.includes(o.value) && (o.disabled||o.parentElement?.tagName==='OPTGROUP'&&o.parentElement.disabled))) return {error:'option_disabled'};
+    for (const option of this.options) option.selected=values.includes(option.value);
+    this.dispatchEvent(new view.Event('input',{bubbles:true}));this.dispatchEvent(new view.Event('change',{bubbles:true}));
+    return {selected:Array.from(this.selectedOptions).map(o=>o.value)};
+  };
+  const runCheckState = () => {
+    if (['checkbox','radio'].includes(this.type)) return {checked:this.checked,radio:this.type==='radio'};
+    const role=this.getAttribute('role'), checked=this.getAttribute('aria-checked');
+    if (!['checkbox','radio','switch'].includes(role)||!['true','false','mixed'].includes(checked)) return {error:'not_checkable'};
+    return {checked:checked==='mixed'?null:checked==='true',radio:role==='radio'};
+  };
+  if (operation === 'hitTest') return {hittable:hitTest(args.x,args.y)};
+  if (operation === 'prepare') return runPrepare();
+  if (operation === 'prepare_focus') {
+    const prep = runPrepare();
+    if (!prep.visible) return {error:'element_not_visible'};
+    if (prep.disabled) return {error:'element_disabled'};
+    if (prep.obscured) return {error:'element_obscured'};
+    const f = runFocus(args);
+    if (f && f.error) return f;
+    return {...prep, focused:true};
+  }
+  if (operation === 'prepare_select') {
+    const prep = runPrepare();
+    if (!prep.visible) return {error:'element_not_visible'};
+    if (prep.disabled) return {error:'element_disabled'};
+    if (prep.obscured) return {error:'element_obscured'};
+    const sel = runSelect(args);
+    if (sel && sel.error) return sel;
+    return {...prep, selected:sel.selected};
+  }
+  if (operation === 'prepare_check') {
+    const prep = runPrepare();
+    if (!prep.visible) return {error:'element_not_visible'};
+    if (prep.disabled) return {error:'element_disabled'};
+    if (prep.obscured) return {error:'element_obscured'};
+    const st = runCheckState();
+    if (st && st.error) return st;
+    if (st.checked === args.checked) return {...prep, checkState:st, alreadyMatched:true};
+    if (st.radio && !args.checked) return {error:'not_checkable'};
+    if (prep.background && (!args.button || args.button === 'left') && typeof element.click === 'function') {
+      element.click();
+      const after = runCheckState();
+      if (after && after.error) return after;
+      if (after.checked !== args.checked) return {error:'checked_state_mismatch'};
+      return {...prep, checkState:after, domClicked:true};
+    }
+    return {...prep, checkState:st};
+  }
+  if (operation === 'prepare_click') {
+    const prep = runPrepare();
+    if (!prep.visible) return {error:'element_not_visible'};
+    if (prep.disabled) return {error:'element_disabled'};
+    if (prep.obscured) return {error:'element_obscured'};
+    if (prep.background && (!args.button || args.button === 'left') && typeof element.click === 'function') {
+      element.click();
+      return {...prep, domClicked:true};
+    }
+    return prep;
   }
   if (operation === 'inspect') {
     const r=element.getBoundingClientRect(), s=view.getComputedStyle(element);
@@ -69,35 +148,9 @@ const NODE_FUNCTION = `function(operation, args) {
   }
   if (operation === 'click') { if(typeof element.click!=='function')return false;element.click(); return true; }
   if (operation === 'scroll') {element.scrollBy({left:args.deltaX||0,top:args.deltaY||0,behavior:'instant'});return {scrollLeft:element.scrollLeft,scrollTop:element.scrollTop};}
-  if (operation === 'focus') {
-    const editable=this.isContentEditable || this.tagName==='TEXTAREA' || (this.tagName==='INPUT' && ['text','search','email','tel','url','password','number'].includes(this.type));
-    if(!editable || this.readOnly) return {error:'not_editable'};
-    this.focus();
-    const active=this.getRootNode().activeElement;
-    if(active!==this && !this.contains(active)) return {error:'focus_failed'};
-    if (args.clear) {
-      if (typeof this.select==='function') this.select();
-      else if (this.isContentEditable) { const r=view.document.createRange(); r.selectNodeContents(this); const s=view.getSelection();s.removeAllRanges();s.addRange(r); }
-      else return {error:'not_editable'};
-    }
-    return true;
-  }
-  if (operation === 'select') {
-    if (this.tagName!=='SELECT') return {error:'not_select'};
-    const values=Array.isArray(args.value)?args.value:[args.value];
-    if (values.some(v=>!Array.from(this.options).some(o=>o.value===v))) return {error:'option_not_found'};
-    if (!this.multiple && values.length>1) return {error:'not_multiple_select'};
-    if (Array.from(this.options).some(o=>values.includes(o.value) && (o.disabled||o.parentElement?.tagName==='OPTGROUP'&&o.parentElement.disabled))) return {error:'option_disabled'};
-    for (const option of this.options) option.selected=values.includes(option.value);
-    this.dispatchEvent(new view.Event('input',{bubbles:true}));this.dispatchEvent(new view.Event('change',{bubbles:true}));
-    return {selected:Array.from(this.selectedOptions).map(o=>o.value)};
-  }
-  if (operation === 'checkState') {
-    if (['checkbox','radio'].includes(this.type)) return {checked:this.checked,radio:this.type==='radio'};
-    const role=this.getAttribute('role'), checked=this.getAttribute('aria-checked');
-    if (!['checkbox','radio','switch'].includes(role)||!['true','false','mixed'].includes(checked)) return {error:'not_checkable'};
-    return {checked:checked==='mixed'?null:checked==='true',radio:role==='radio'};
-  }
+  if (operation === 'focus') return runFocus(args);
+  if (operation === 'select') return runSelect(args);
+  if (operation === 'checkState') return runCheckState();
 }`;
 
 // A hidden tab can scroll its DOM without activating the Chrome tab/window.
@@ -148,6 +201,33 @@ export function createAutomation({
     onEvent: onSessionEvent,
   });
   const heldInputs = new Map();
+  // Batch task id -> its child jobs, so cancelling a batch reaches every child
+  // and its status reports how far it got.
+  const batches = new Map();
+  const publicBatch = (b) => ({
+    id: b.id,
+    kind: "batch",
+    sessionId: b.sessionId,
+    status: b.status,
+    createdAt: b.createdAt,
+    finishedAt: b.finishedAt,
+    completedActions: b.children.filter((c) => c.status === "succeeded").length,
+    children: b.children.map(({ id, taskId, status }) => ({ id, taskId, status })),
+    ...(b.error ? { error: b.error } : {}),
+  });
+  function cancelBatch(b, reason = "task_cancelled") {
+    if (b.finishedAt) return false;
+    b.cancelled = reason;
+    // Only jobs this batch created: ids are server-generated and each child
+    // remembers the session it runs for, which the queue checks on cancel.
+    for (const child of b.children)
+      if (child.taskId && ["pending", "running"].includes(child.status)) {
+        try { queue.cancel(child.taskId, reason, child.sessionId); } catch {}
+      }
+    return true;
+  }
+  // Tabs whose current /api/actions job opted into pipelined input (fastPath).
+  const pipelined = new Set();
   const signals = new Map(),
     jobOrigins = new Map(),
     sessionOrigins = new Map();
@@ -163,6 +243,9 @@ export function createAutomation({
         shots: new Map(),
         sessions: new Map(),
         documents: new Map(),
+        observeCache: new Map(),
+        generation: 0,
+        autoAttached: false,
       });
     return states.get(tabId);
   }
@@ -244,7 +327,7 @@ export function createAutomation({
       );
     return r.result?.value;
   }
-  const metadataExpression = `({url:location.href,title:document.title,viewport:{width:innerWidth,height:innerHeight,scrollX,scrollY,dpr:devicePixelRatio},readyState:document.readyState,background:document.visibilityState==='hidden'})`;
+  const metadataExpression = `Promise.resolve({url:location.href,title:document.title,viewport:{width:innerWidth,height:innerHeight,scrollX,scrollY,dpr:devicePixelRatio},readyState:document.readyState,background:document.visibilityState==='hidden'})`;
   async function frameSession(tabId, frameId) {
     const st = state(tabId);
     const child = children.get(tabId)?.get(frameId);
@@ -257,24 +340,123 @@ export function createAutomation({
     st.sessions.set(frameId, attached.sessionId);
     return attached.sessionId;
   }
+  async function ensureAutoAttach(tabId) {
+    const st = state(tabId);
+    if (st.autoAttached) return;
+    await cdp(tabId, "Target.setAutoAttach", {
+      autoAttach: true,
+      waitForDebuggerOnStart: false,
+      flatten: true,
+    });
+    st.autoAttached = true;
+  }
+  async function frameAx(tabId, frameId, sessionId) {
+    try {
+      const { nodes } = await cdp(tabId, "Accessibility.getFullAXTree", { frameId }, sessionId);
+      return { nodes, sessionId };
+    } catch {
+      sessionId = await frameSession(tabId, frameId);
+      const { nodes } = await cdp(tabId, "Accessibility.getFullAXTree", {}, sessionId);
+      return { nodes, sessionId };
+    }
+  }
+  // Every frame of the page, parents first, including out-of-process iframes
+  // that only exist as attached targets. `read` returns the session that the
+  // frame's children are reachable through.
+  async function walkFrames(tabId, mainTree, read, onError) {
+    const seen = new Set();
+    const visit = async (entry, parentId, session) => {
+      seen.add(entry.frame.id);
+      const sessionId = await read(entry.frame, parentId, session);
+      await Promise.all((entry.childFrames || []).map((child) => visit(child, entry.frame.id, sessionId)));
+    };
+    await visit(mainTree);
+    const detached = [...(children.get(tabId)?.values() || [])].filter(
+      (child) => child.targetInfo.type === "iframe" && !seen.has(child.targetInfo.targetId),
+    );
+    await Promise.all(
+      detached.map(async (child) => {
+        try {
+          const { frameTree } = await cdp(tabId, "Page.getFrameTree", {}, child.sessionId);
+          await visit(frameTree, frameTree.frame.parentId || mainTree.frame.id, child.sessionId);
+        } catch (error) {
+          onError(child.targetInfo.targetId, error);
+        }
+      }),
+    );
+  }
+  const axName = (node) => {
+    const name = String(valueOf(node.name) || "").replace(/\s+/g, " ").trim();
+    return valueOf(node.role) === "RootWebArea" ? name.replace(/^[🔵⚪]+\s*/u, "") : name;
+  };
+  // Nodes that carry no information of their own are left out of every read.
+  const UNNAMED_LAYOUT = new Set(["none", "generic", "LabelText", "paragraph", "Legend", "MenuListPopup"]);
+  const isLayoutOnly = (role, name) => role === "InlineTextBox" || (!name && UNNAMED_LAYOUT.has(role));
+  // The main document's nodes for one role. On a big page Chromium filters
+  // them itself, several times faster than sending every node out. It answers at
+  // the next frame, so that is slower on a small page and never happens in a
+  // hidden tab: both get the full read, as does a query that is late because
+  // the tab was hidden meanwhile.
+  async function mainFrameRole(tabId, frameId, role) {
+    const all = async () => (await frameAx(tabId, frameId)).nodes;
+    const elements = await evaluate(tabId, "document.visibilityState==='visible'?document.getElementsByTagName('*').length:0");
+    if (!(elements >= 400)) return all();
+    const { result } = await cdp(tabId, "Runtime.evaluate", { expression: "document" });
+    let timer;
+    try {
+      const late = new Promise((resolve) => { timer = setTimeout(resolve, 200 + elements / 10, null); });
+      const query = cdp(tabId, "Accessibility.queryAXTree", { objectId: result.objectId, role }).then((r) => r.nodes, () => null);
+      return (await Promise.race([query, late])) || (await all());
+    } finally {
+      clearTimeout(timer);
+      void cdp(tabId, "Runtime.releaseObject", { objectId: result.objectId }).catch(() => {});
+    }
+  }
+  // Every element with one role, by the same rules as a full read but without
+  // building the snapshot: hidden, ignored and layout-only nodes are dropped.
+  async function findByRole(tabId, role) {
+    const [{ frameTree }] = await Promise.all([cdp(tabId, "Page.getFrameTree"), ensureAutoAttach(tabId)]);
+    const found = [], mainId = frameTree.frame.id;
+    await walkFrames(tabId, frameTree, async (frame, parentId, session) => {
+      const main = frame.id === mainId;
+      const ax = main
+        ? { nodes: await mainFrameRole(tabId, mainId, role) }
+        : await frameAx(tabId, frame.id, session).catch((error) => {
+            if (error.code === "task_cancelled") throw error;
+            return { nodes: [], sessionId: session };
+          });
+      for (const node of ax.nodes || []) {
+        if (node.ignored || valueOf(node.role) !== role || !node.backendDOMNodeId) continue;
+        const name = axName(node);
+        if (!isLayoutOnly(role, name))
+          found.push({ name, frameId: frame.id, node: { backendId: node.backendDOMNodeId, frameId: main ? undefined : frame.id, sessionId: ax.sessionId } });
+      }
+      return ax.sessionId;
+    }, () => {});
+    return found;
+  }
   async function tree(tabId, includeTarget) {
     const st = state(tabId);
-    {
-      await cdp(tabId, "Target.setAutoAttach", {
-        autoAttach: true,
-        waitForDebuggerOnStart: false,
-        flatten: true,
-      });
-    }
-    const [meta, frames] = await Promise.all([
+    const [meta, frames, mainAxResult] = await Promise.all([
       evaluate(tabId, metadataExpression),
       cdp(tabId, "Page.getFrameTree"),
+      cdp(tabId, "Accessibility.getFullAXTree", {}).catch(() => null),
+      ensureAutoAttach(tabId),
     ]);
     const nodes = [],
       warnings = [],
       frameInfo = [];
     const redundantRefs = new Set();
     const rendererDOM = new Map();
+    const allowedLinkUrl = (raw) => {
+      if (typeof raw !== "string" || !raw) return null;
+      try {
+        const u = new URL(raw);
+        return ["http:", "https:", "mailto:", "tel:"].includes(u.protocol) ? u.href : null;
+      } catch {
+        return null;
+      }
+    };
     async function urlsFor(sessionId) {
       const key = sessionId || "main";
       if (!rendererDOM.has(key))
@@ -318,46 +500,31 @@ export function createAutomation({
         );
       return rendererDOM.get(key);
     }
-    const visit = async (entry, parent, forcedSession) => {
-      const frameId = entry.frame.id;
-      let result,
-        sessionId = forcedSession;
-      try {
-        result = await cdp(
-          tabId,
-          "Accessibility.getFullAXTree",
-          { frameId },
-          sessionId,
-        );
-      } catch (error) {
+    const mainFrameId = frames.frameTree.frame.id;
+    const read = async (frame, parent, session) => {
+      const frameId = frame.id;
+      let result = frameId === mainFrameId ? mainAxResult : null,
+        sessionId = session;
+      if (!result) {
         try {
-          sessionId = await frameSession(tabId, frameId);
-          result = await cdp(
-            tabId,
-            "Accessibility.getFullAXTree",
-            {},
-            sessionId,
-          );
+          result = await frameAx(tabId, frameId, session);
+          sessionId = result.sessionId;
         } catch (inner) {
-          warnings.push({
-            frameId,
-            code: "frame_unavailable",
-            message: inner.message,
-          });
+          warnings.push({ frameId, code: "frame_unavailable", message: inner.message });
         }
       }
-      frameInfo.push({
-        id: frameId,
-        parentId: parent,
-        url: entry.frame.url,
-        sessionId,
-      });
-      const urls = (result?.nodes || []).some((n) => valueOf(n.role) === "link")
-        ? await urlsFor(sessionId)
-        : new Map();
-      const axNodes = new Map(
-        (result?.nodes || []).map((node) => [node.nodeId, node]),
+      frameInfo.push({ id: frameId, parentId: parent, url: frame.url, sessionId });
+      const rawAxNodes = result?.nodes || [];
+      // Chromium AX tree already includes resolved `url` on link nodes; only fall
+      // back to heavy DOMSnapshot.captureSnapshot if a non-ignored link lacks it.
+      const needsDomUrls = rawAxNodes.some(
+        (n) =>
+          !n.ignored &&
+          valueOf(n.role) === "link" &&
+          !(n.properties || []).some((p) => p.name === "url" && valueOf(p.value)),
       );
+      const urls = needsDomUrls ? await urlsFor(sessionId) : new Map();
+      const axNodes = new Map(rawAxNodes.map((node) => [node.nodeId, node]));
       // CDP returns nodes breadth first. Flatten only after walking childIds,
       // otherwise children of omitted paragraphs move behind later siblings.
       const ordered = [], seen = new Set();
@@ -375,24 +542,8 @@ export function createAutomation({
           frameId === (includeTarget.frameId || frames.frameTree.frame.id);
         if (node.ignored && !selectedRoot) continue;
         const role = valueOf(node.role),
-          name = String(valueOf(node.name) || "")
-            .replace(/\s+/g, " ")
-            .trim()
-            .replace(role === "RootWebArea" ? /^[🔵⚪]+\s*/u : /$^/, "");
-        if (
-          [
-            "none",
-            "generic",
-            "InlineTextBox",
-            "LabelText",
-            "paragraph",
-            "Legend",
-            "MenuListPopup",
-          ].includes(role) &&
-          !name && !selectedRoot
-        )
-          continue;
-        if (role === "InlineTextBox") continue;
+          name = axName(node);
+        if (isLayoutOnly(role, name) && !(selectedRoot && role !== "InlineTextBox")) continue;
         const backendId = node.backendDOMNodeId;
         const key = `${frameId}:${backendId}`;
         const ancestry = [];
@@ -449,46 +600,27 @@ export function createAutomation({
           role === "textbox" || role === "searchbox"
             ? undefined
             : valueOf(node.value);
+        const axUrlProp =
+          role === "link"
+            ? (node.properties || []).find((p) => p.name === "url")
+            : null;
+        const resolvedUrl =
+          urls.get(backendId) ||
+          (axUrlProp ? allowedLinkUrl(valueOf(axUrlProp.value)) : null);
         nodes.push({
           ref,
           role,
           name,
           ...(val !== undefined && val !== "" ? { value: val } : {}),
-          ...(urls.has(backendId) ? { url: urls.get(backendId) } : {}),
+          ...(resolvedUrl ? { url: resolvedUrl } : {}),
           ...properties,
           frameId,
         });
       }
-      for (const child of entry.childFrames || [])
-        await visit(child, frameId, sessionId);
+      return sessionId;
     };
-    await visit(frames.frameTree);
-    for (const child of children.get(tabId)?.values() || []) {
-      if (
-        child.targetInfo.type !== "iframe" ||
-        frameInfo.some((f) => f.id === child.targetInfo.targetId)
-      )
-        continue;
-      try {
-        const childTree = await cdp(
-          tabId,
-          "Page.getFrameTree",
-          {},
-          child.sessionId,
-        );
-        await visit(
-          childTree.frameTree,
-          childTree.frameTree.frame.parentId || frames.frameTree.frame.id,
-          child.sessionId,
-        );
-      } catch (error) {
-        warnings.push({
-          frameId: child.targetInfo.targetId,
-          code: "frame_unavailable",
-          message: error.message,
-        });
-      }
-    }
+    await walkFrames(tabId, frames.frameTree, read, (frameId, error) =>
+      warnings.push({ frameId, code: "frame_unavailable", message: error.message }));
     const active = new Set(nodes.map((n) => n.ref).filter(Boolean));
     for (const [ref, node] of st.refs)
       if (!active.has(ref)) {
@@ -515,24 +647,55 @@ export function createAutomation({
     }
     // Each frame has its own AX root. Join it to the embedding element so a
     // main/article subtree includes its frames at their actual document position.
-    for (const frame of frameInfo) {
-      if (!frame.parentId) continue;
-      try {
-        const parent = frameInfo.find((f) => f.id === frame.parentId);
-        const owner = await cdp(tabId, "DOM.getFrameOwner", { frameId: frame.id }, parent?.sessionId);
-        const ownerRef = st.nodes.get(`${frame.parentId}:${owner.backendNodeId}`);
-        const root = nodes.find((n) => n.frameId === frame.id && n.role === "RootWebArea");
-        if (!ownerRef || !root) throw new Error("Frame has no accessible embedding element or root");
-        root.parentRef = ownerRef;
-        const ownerKey = `${frame.parentId}:${owner.backendNodeId}`;
-        const outerAncestors = [ownerKey, ...(st.ancestors.get(ownerKey) || [])];
-        for (const node of nodes) {
-          if (node.frameId !== frame.id || !node.ref) continue;
-          const key = `${frame.id}:${st.refs.get(node.ref).backendId}`;
-          st.ancestors.set(key, [...(st.ancestors.get(key) || []), ...outerAncestors]);
+    const childFrames = frameInfo.filter((f) => f.parentId);
+    if (childFrames.length) {
+      // Owner lookups run in parallel, but scopes are joined parent-first: a
+      // grandchild copies its owner's ancestry, so the owner's own frame must
+      // already be joined to the outer document, whatever order CDP answers in.
+      const depth = (frame) => {
+        let d = 0;
+        for (let f = frame; f?.parentId && d <= frameInfo.length; d++)
+          f = frameInfo.find((x) => x.id === f.parentId);
+        return d;
+      };
+      const owners = await Promise.all(
+        childFrames.map(async (frame) => {
+          const parent = frameInfo.find((f) => f.id === frame.parentId);
+          try {
+            return { frame, owner: await cdp(tabId, "DOM.getFrameOwner", { frameId: frame.id }, parent?.sessionId) };
+          } catch (error) {
+            return { frame, error };
+          }
+        }),
+      );
+      owners.sort((a, b) => depth(a.frame) - depth(b.frame));
+      for (const { frame, owner, error } of owners) {
+        try {
+          if (error) throw error;
+          const ownerRef = st.nodes.get(`${frame.parentId}:${owner.backendNodeId}`);
+          const root = nodes.find(
+            (n) => n.frameId === frame.id && n.role === "RootWebArea",
+          );
+          if (!ownerRef || !root)
+            throw new Error("Frame has no accessible embedding element or root");
+          root.parentRef = ownerRef;
+          const ownerKey = `${frame.parentId}:${owner.backendNodeId}`;
+          const outerAncestors = [ownerKey, ...(st.ancestors.get(ownerKey) || [])];
+          for (const node of nodes) {
+            if (node.frameId !== frame.id || !node.ref) continue;
+            const key = `${frame.id}:${st.refs.get(node.ref).backendId}`;
+            st.ancestors.set(key, [
+              ...(st.ancestors.get(key) || []),
+              ...outerAncestors,
+            ]);
+          }
+        } catch (error) {
+          warnings.push({
+            frameId: frame.id,
+            code: "frame_unattached",
+            message: error.message,
+          });
         }
-      } catch (error) {
-        warnings.push({ frameId: frame.id, code: "frame_unattached", message: error.message });
       }
     }
     st.frames = frameInfo;
@@ -546,22 +709,76 @@ export function createAutomation({
   }
   async function awaitPaint(tabId, sessionId) {
     // Input acknowledgement precedes paint/compositor scrolling. Wait for a
-    // rendered frame, bounded for background tabs whose rAF can be suspended.
+    // rendered frame on visible tabs; background tabs throttle rAF so flush
+    // layout and yield a macrotask instead of stalling 100ms on a dead timer.
     await evaluate(
       tabId,
-      `new Promise(resolve=>{const timer=setTimeout(resolve,100);requestAnimationFrame(()=>requestAnimationFrame(()=>{clearTimeout(timer);resolve();}));})`,
+      `new Promise(resolve=>{if(document.visibilityState==='hidden'){void document.documentElement?.offsetHeight;setTimeout(resolve,0);return;}const timer=setTimeout(resolve,40);requestAnimationFrame(()=>requestAnimationFrame(()=>{clearTimeout(timer);resolve();}));})`,
       sessionId,
     );
   }
+  // After a wheel dispatch: wait only until the viewport has actually moved
+  // (first frame where scrollX/scrollY differ from `before`), at most two
+  // frames or 40 ms, and return the post-scroll metadata in the same
+  // evaluation. The old awaitPaint always burned two frames and a second
+  // metadata round trip. Background tabs flush layout and yield once.
+  async function awaitScrollSettled(tabId, before, sessionId) {
+    const { scrollX: bx, scrollY: by } = before.viewport;
+    return evaluate(
+      tabId,
+      `new Promise(resolve=>{const meta=()=>({url:location.href,title:document.title,viewport:{width:innerWidth,height:innerHeight,scrollX,scrollY,dpr:devicePixelRatio},readyState:document.readyState,background:document.visibilityState==='hidden'});if(document.visibilityState==='hidden'){void document.documentElement?.offsetHeight;setTimeout(()=>resolve(meta()),0);return;}const timer=setTimeout(()=>resolve(meta()),40);let frames=0;const tick=()=>{frames++;if(scrollX!==${JSON.stringify(bx)}||scrollY!==${JSON.stringify(by)}||frames>=2){clearTimeout(timer);resolve(meta());return;}requestAnimationFrame(tick);};requestAnimationFrame(tick);})`,
+      sessionId,
+    );
+  }
+  function fnv1aHex(str) {
+    let h = 0x811c9dc5;
+    for (let i = 0; i < str.length; i++) {
+      h ^= str.charCodeAt(i);
+      h = Math.imul(h, 0x01000193);
+    }
+    return (h >>> 0).toString(16).padStart(8, "0");
+  }
   async function observe(tabId, options = {}) {
-    if (
-      !["snapshot", "read", "both", "screenshot"].includes(
-        options.mode || "snapshot",
-      )
-    )
+    const rawMode = options.mode || "snapshot";
+    if (!["snapshot", "read", "both", "screenshot", "compact"].includes(rawMode))
       fail("invalid_request", "Unknown observation mode");
+    const isCompact = rawMode === "compact" || options.compact === true || options.compact === "true";
+    const effectiveMode = rawMode === "compact" ? "snapshot" : rawMode;
     const st = state(tabId);
+    const generation = st.generation;
     const maxLength = integer(options.maxLength, 20000, 100, 100000);
+    const cacheMs = options.cacheMs !== undefined ? integer(Number(options.cacheMs), 0, 0, 60000) : 0;
+    const cacheKey = JSON.stringify([
+      String(options.sessionId || "default").slice(0, 128),
+      rawMode,
+      isCompact,
+      options.diff === true,
+      maxLength,
+      options.target || null,
+      options.includeNodes === true || options.includeNodes === "true",
+    ]);
+    // The cache is opt-in (cacheMs) and keyed on the requested representation.
+    // A hit also needs no action/evaluation since capture and a still-valid
+    // continuation for any cursor it hands out.
+    if (cacheMs > 0 && !options.cursor && !options.includeNodes && effectiveMode !== "screenshot" && effectiveMode !== "both") {
+      const cached = st.observeCache.get(cacheKey);
+      if (
+        cached &&
+        cached.generation === st.generation &&
+        Date.now() - cached.capturedAt <= cacheMs &&
+        (!cached.result.nextCursor || st.documents.has(cached.result.observationId))
+      ) {
+        if (options.ifNoneMatch && options.ifNoneMatch === cached.etag) {
+          return {
+            ...cached.result,
+            snapshot: "",
+            notModified: true,
+            cached: true,
+          };
+        }
+        return { ...cached.result, cached: true };
+      }
+    }
     const saveBaseline = (key, value) => {
       if ((st.baselines.get(key)?.capturedAt || 0) > value.capturedAt) return;
       if (st.baselines.size >= 50 && !st.baselines.has(key))
@@ -599,8 +816,10 @@ export function createAutomation({
         nextCursor: page.truncated ? `${match[1]}:${page.end}` : null,
       };
     }
-    await awaitPaint(tabId);
-    if (options.mode === "screenshot") return screenshot(tabId, options);
+    const mode = effectiveMode;
+    if (mode === "screenshot" || mode === "both" || options.awaitPaint === true)
+      await awaitPaint(tabId);
+    if (mode === "screenshot") return screenshot(tabId, options);
     let root;
     if (options.target) root = await resolveNode(tabId, options.target);
     const data = await tree(tabId, root);
@@ -608,11 +827,12 @@ export function createAutomation({
     const rootRef = root && st.nodes.get(`${root.frameId || data.frames[0]?.id}:${root.backendId}`);
     if (root && !rootRef)
       fail("stale_ref", "Requested subtree disappeared; observe again", 409);
-    const records = observationRecords(data, { mode: options.mode, rootRef });
+    const records = observationRecords(data, { mode, rootRef, compact: isCompact });
     const session = String(options.sessionId || "default").slice(0, 128);
     const baselineKey = JSON.stringify([
       session,
-      options.mode || "snapshot",
+      rawMode,
+      isCompact ? "compact" : "full",
       rootRef || "page",
     ]);
     const previous = st.baselines.get(baselineKey);
@@ -676,20 +896,40 @@ export function createAutomation({
         message:
           "Read a smaller subtree using target; the page exceeds the continuation cache limit.",
       });
+    const etag = fnv1aHex(JSON.stringify([data.url, data.title, data.viewport, data.readyState, isCompact, text]));
+    const notModified = !!options.ifNoneMatch && options.ifNoneMatch === etag;
     const result = {
       ...meta,
-      ...page,
+      ...(notModified ? { snapshot: "", end: 0, truncated: false, notModified: true } : page),
+      etag,
       observationId,
       nextCursor:
-        page.truncated && st.documents.has(observationId)
+        !notModified && page.truncated && st.documents.has(observationId)
           ? `${observationId}:${page.end}`
           : null,
       ...(options.includeNodes ? { nodes: data.nodes } : {}),
     };
-    if (options.mode === "both")
+    if (mode !== "screenshot" && mode !== "both" && !options.includeNodes) {
+      if (st.observeCache.size >= 20 && !st.observeCache.has(cacheKey)) {
+        st.observeCache.delete(st.observeCache.keys().next().value);
+      }
+      st.observeCache.set(cacheKey, {
+        generation,
+        capturedAt,
+        etag,
+        result: { ...meta, ...page, etag, observationId, nextCursor: page.truncated && st.documents.has(observationId) ? `${observationId}:${page.end}` : null },
+      });
+    }
+    if (mode === "both")
       result.screenshot = await screenshot(tabId, options);
     return result;
   }
+  const NODE_ERROR_MESSAGES = {
+    element_not_visible: "Target is not visible",
+    element_disabled: "Target is disabled",
+    element_obscured: "Target is covered by another element",
+    checked_state_mismatch: "Control did not reach requested checked state",
+  };
   async function nodeCall(tabId, node, operation, args = {}) {
     let objectId;
     try {
@@ -721,7 +961,8 @@ export function createAutomation({
           422,
         );
       const value = result.result?.value;
-      if (value?.error) fail(value.error, value.error, 409);
+      if (value?.error)
+        fail(value.error, NODE_ERROR_MESSAGES[value.error] || value.error, 409);
       return value;
     } catch (error) {
       if (error.code) throw error;
@@ -732,13 +973,144 @@ export function createAutomation({
       );
     } finally {
       if (objectId)
-        await cdp(
+        void cdp(
           tabId,
           "Runtime.releaseObject",
           { objectId },
           node.sessionId,
         ).catch(() => {});
     }
+  }
+  function mainFrameCssSelector(target) {
+    if (typeof target === "string") {
+      return target.startsWith("e") && /^e[\w]+_\d+$/.test(target) ? null : target;
+    }
+    if (
+      target &&
+      typeof target === "object" &&
+      typeof target.selector === "string" &&
+      !target.frameId &&
+      !target.ref &&
+      !target.role &&
+      target.name === undefined &&
+      !target.scope
+    ) {
+      return target.selector;
+    }
+    return null;
+  }
+  async function selectorCall(tabId, selector, operation, args = {}) {
+    const expr = `(() => {
+      const fn = ${NODE_FUNCTION};
+      const found = [];
+      const walk = root => {
+        found.push(...root.querySelectorAll(${JSON.stringify(selector)}));
+        for (const el of root.querySelectorAll('*')) if (el.shadowRoot) walk(el.shadowRoot);
+      };
+      try { walk(document); } catch (err) { return { __selectorError: err.message || String(err) }; }
+      if (found.length !== 1) return { __selectorError: 'Expected one element; found ' + found.length };
+      return fn.call(found[0], ${JSON.stringify(operation)}, ${JSON.stringify(args)});
+    })()`;
+    const r = await cdp(tabId, "Runtime.evaluate", {
+      expression: expr,
+      returnByValue: true,
+    });
+    if (r.exceptionDetails)
+      fail(
+        "element_action_failed",
+        r.exceptionDetails.exception?.description ||
+          r.exceptionDetails.text ||
+          "Element action failed",
+        422,
+      );
+    const value = r.result?.value;
+    if (value?.__selectorError) fail("invalid_target", value.__selectorError, 409);
+    if (value?.error)
+      fail(value.error, NODE_ERROR_MESSAGES[value.error] || value.error, 409);
+    return value;
+  }
+  // Settles at the main document's next change, or within a second. Only a hint
+  // to look again sooner: callers keep polling for what it cannot see (iframes,
+  // shadow roots, style sheets).
+  const pageChanged = (tabId) => evaluate(tabId, `new Promise(resolve=>{const observer=new MutationObserver(()=>done()),timer=setTimeout(()=>done(),1000),done=()=>{observer.disconnect();clearTimeout(timer);resolve()};observer.observe(document,{subtree:true,childList:true,attributes:true,characterData:true})})`).catch(() => {});
+  async function waitForCssSelector(tabId, selector, stateName, timeoutMs) {
+    const expr = `new Promise((resolve) => {
+      const sel = ${JSON.stringify(selector)};
+      const stateName = ${JSON.stringify(stateName)};
+      const deadline = Date.now() + ${timeoutMs};
+      const check = () => {
+        const found = [];
+        const walk = root => {
+          found.push(...root.querySelectorAll(sel));
+          for (const el of root.querySelectorAll('*')) if (el.shadowRoot) walk(el.shadowRoot);
+        };
+        try { walk(document); } catch (err) { return { error: 'invalid_target', message: err.message || String(err) }; }
+        if (found.length === 0) {
+          if (stateName === 'hidden' || stateName === 'detached') return { matched: true };
+          return null;
+        }
+        if (found.length > 1) return { error: 'invalid_target', message: 'Expected one element; found ' + found.length };
+        const el = found[0];
+        if (stateName === 'attached') return { matched: true };
+        if (stateName === 'detached') return null;
+        const r = el.getBoundingClientRect();
+        const s = getComputedStyle(el);
+        const visible = r.width > 0 && r.height > 0 && s.display !== 'none' && s.visibility !== 'hidden';
+        const enabled = !el.matches(':disabled') && !el.closest('[aria-disabled="true"]');
+        if (stateName === 'visible' && visible) return { matched: true };
+        if (stateName === 'enabled' && visible && enabled) return { matched: true };
+        if (stateName === 'hidden' && !visible) return { matched: true };
+        return null;
+      };
+      const immediate = check();
+      if (immediate) return resolve(immediate);
+      let done = false;
+      let obs, iv, timer;
+      const finish = (res) => {
+        if (done) return;
+        done = true;
+        if (obs) obs.disconnect();
+        if (iv) clearInterval(iv);
+        if (timer) clearTimeout(timer);
+        resolve(res);
+      };
+      const probe = () => {
+        const r = check();
+        if (r) finish(r);
+        else if (Date.now() >= deadline) finish({ timeout: true });
+      };
+      if (document.documentElement) {
+        obs = new MutationObserver(probe);
+        obs.observe(document.documentElement, { childList: true, subtree: true, attributes: true, characterData: true });
+      }
+      iv = setInterval(probe, 40);
+      timer = setTimeout(() => finish({ timeout: true }), Math.max(1, deadline - Date.now()));
+    })`;
+    const r = await cdp(tabId, "Runtime.evaluate", {
+      expression: expr,
+      returnByValue: true,
+      awaitPromise: true,
+    });
+    if (r.exceptionDetails)
+      fail(
+        "evaluation_failed",
+        r.exceptionDetails.text || "Wait evaluation failed",
+        422,
+      );
+    const v = r.result?.value;
+    if (v?.error) fail(v.error, v.message || v.error, 409);
+    if (v?.matched) return { matched: true };
+    fail("wait_timeout", "Target did not reach the requested state", 408);
+  }
+  function checkMatches(matches) {
+    if (!matches.length)
+      fail("element_not_found", "No matching accessible element", 404);
+    if (matches.length !== 1)
+      fail(
+        "ambiguous_target",
+        `Target matches ${matches.length} elements; use a ref, scope, or frameId`,
+        409,
+      );
   }
   async function resolveNode(tabId, target, depth = 0) {
     if (depth > 5) fail("invalid_target", "Scope nesting is too deep");
@@ -763,6 +1135,15 @@ export function createAutomation({
       return node;
     }
     if (target.role || target.name) {
+      const named = (n) =>
+        (!target.frameId || n.frameId === target.frameId) &&
+        (target.name === undefined ||
+          (target.exact === false ? n.name.includes(target.name) : n.name === target.name));
+      if (typeof target.role === "string" && !target.scope) {
+        const matches = (await findByRole(tabId, target.role)).filter(named);
+        checkMatches(matches);
+        return matches[0].node;
+      }
       const scope = target.scope
         ? await resolveNode(tabId, target.scope, depth + 1)
         : null;
@@ -770,7 +1151,7 @@ export function createAutomation({
       const matches = data.nodes.filter(
         (n) =>
           n.ref &&
-          (!target.frameId || n.frameId === target.frameId) &&
+          named(n) &&
           (!scope ||
             (
               st.ancestors.get(
@@ -779,20 +1160,9 @@ export function createAutomation({
             ).includes(
               `${scope.frameId || data.frames[0]?.id}:${scope.backendId}`,
             )) &&
-          (!target.role || n.role === target.role) &&
-          (target.name === undefined ||
-            (target.exact === false
-              ? n.name.includes(target.name)
-              : n.name === target.name)),
+          (!target.role || n.role === target.role),
       );
-      if (!matches.length)
-        fail("element_not_found", "No matching accessible element", 404);
-      if (matches.length !== 1)
-        fail(
-          "ambiguous_target",
-          `Target matches ${matches.length} elements; use a ref, scope, or frameId`,
-          409,
-        );
+      checkMatches(matches);
       return st.refs.get(matches[0].ref);
     }
     if (typeof target.selector !== "string")
@@ -845,7 +1215,7 @@ export function createAutomation({
       };
     } finally {
       if (r.result?.objectId)
-        await cdp(
+        void cdp(
           tabId,
           "Runtime.releaseObject",
           { objectId: r.result.objectId },
@@ -853,12 +1223,15 @@ export function createAutomation({
         ).catch(() => {});
     }
   }
-  async function frameOffset(tabId, frameId, point) {
+  async function frameOffset(tabId, frameId, point, provesRouting = false) {
     const st = state(tabId);
-    if (!st.frames) await tree(tabId);
+    // The frame may have appeared since the page was last read. Without its
+    // position a click would land on the main page at frame-relative coordinates.
+    if (!st.frames?.some((f) => f.id === frameId)) await tree(tabId);
     let x = 0,
       y = 0,
       frame = st.frames.find((f) => f.id === frameId);
+    if (!frame) fail("stale_ref", "Target frame no longer exists; observe the page again", 409);
     while (frame?.parentId) {
       const parent = st.frames.find((f) => f.id === frame.parentId);
       const owner = await cdp(
@@ -874,7 +1247,8 @@ export function createAutomation({
       );
       // A scroll can update DOM geometry before Chromium's compositor routes
       // pointer events to an iframe. Otherwise down/up may hit different frames.
-      if (rect.scrolled && !rect.background)
+      // Clicks prove the routing afterwards (pointerReachesFrame) instead.
+      if (rect.scrolled && !rect.background && !provesRouting)
         await awaitPaint(tabId, parent?.sessionId);
       x += rect.x - rect.width / 2 + (rect.clientLeft || 0);
       y += rect.y - rect.height / 2 + (rect.clientTop || 0);
@@ -925,7 +1299,7 @@ export function createAutomation({
       clip = { ...clip, scale: 1 };
     }
     const { data } = await cdp(tabId, "Page.captureScreenshot", {
-      format: "png",
+      ...(options.slowPng ? { format: "png" } : FAST_PNG),
       captureBeyondViewport: !!clip,
       ...(clip ? { clip } : {}),
     });
@@ -961,15 +1335,16 @@ export function createAutomation({
     shots.set(screenshotId, { ...shot, data: undefined });
     return shot;
   }
-  async function point(tabId, action, { allowBackground = false } = {}) {
+  async function point(tabId, action, { allowBackground = false, prefetchedMeta = null } = {}) {
     let { x, y } = action;
     if (!Number.isFinite(x) || !Number.isFinite(y))
       fail("invalid_coordinates", "Finite x and y are required");
+    let meta = null;
     if (action.screenshotId) {
       const shot = state(tabId).shots.get(action.screenshotId);
       if (!shot)
         fail("stale_screenshot", "Screenshot expired; capture a new one", 409);
-      const meta = await evaluate(tabId, metadataExpression);
+      meta = await evaluate(tabId, metadataExpression);
       if (
         meta.url !== shot.url ||
         JSON.stringify(meta.viewport) !== JSON.stringify(shot.viewport)
@@ -984,7 +1359,7 @@ export function createAutomation({
       x = x * shot.imageToViewport.scaleX + shot.imageToViewport.offsetX;
       y = y * shot.imageToViewport.scaleY + shot.imageToViewport.offsetY;
     }
-    const meta = await evaluate(tabId, metadataExpression);
+    if (!meta) meta = prefetchedMeta || (await evaluate(tabId, metadataExpression));
     if (x < 0 || y < 0 || x >= meta.viewport.width || y >= meta.viewport.height)
       fail(
         "invalid_coordinates",
@@ -1000,6 +1375,36 @@ export function createAutomation({
         );
     }
     return { x, y };
+  }
+  // Chromium drops a click aimed at an iframe it cannot route input to yet (one
+  // that has just loaded or moved), without any error. Instead of waiting a
+  // fixed number of frames and hoping, listen inside the frame and move the
+  // pointer until the frame sees it at the target's own position: right frame,
+  // current geometry. Moves are safe to repeat, presses are not. False when no
+  // proof arrived, e.g. because the page swallows pointer events.
+  async function pointerReachesFrame(tabId, node, local, at, signal) {
+    let objectId;
+    try {
+      ({ object: { objectId } } = await cdp(tabId, "DOM.resolveNode", { backendNodeId: node.backendId }, node.sessionId));
+      let reached = false;
+      const seen = cdp(tabId, "Runtime.callFunctionOn", {
+        objectId, awaitPromise: true, returnByValue: true, arguments: [{ value: local.x }, { value: local.y }],
+        functionDeclaration: `function(x,y){const view=this.ownerDocument.defaultView,types=['pointermove','mousemove','pointerover','mouseover'];return new Promise(resolve=>{const done=value=>{for(const t of types)view.removeEventListener(t,on,true);clearTimeout(timer);resolve(value)};const on=event=>{if(event.isTrusted&&Math.abs(event.clientX-x)<2&&Math.abs(event.clientY-y)<2)done(true)};const timer=setTimeout(done,400,false);for(const t of types)view.addEventListener(t,on,true)})}`,
+      }, node.sessionId).then((r) => { reached = r.result?.value === true; }, () => {});
+      for (let i = 0; i < 8 && !reached; i++) {
+        checkCancelled(signal);
+        // A pointer that is already there produces no event, so step off by a
+        // pixel. The reply comes with the next frame, which paces the retries.
+        const moved = cdp(tabId, "Input.dispatchMouseEvent", { type: "mouseMoved", x: at.x + (i % 2), y: at.y }).catch(() => {});
+        await Promise.race([seen, moved.then(() => pause(3, signal)), pause(50, signal)]);
+      }
+      return reached;
+    } catch (error) {
+      if (error.code === "task_cancelled") throw error;
+      return false;
+    } finally {
+      if (objectId) void cdp(tabId, "Runtime.releaseObject", { objectId }, node.sessionId).catch(() => {});
+    }
   }
   async function key(tabId, combo) {
     const aliases = {
@@ -1053,14 +1458,23 @@ export function createAutomation({
         windowsVirtualKeyCode: vk,
         nativeVirtualKeyCode: vk,
       };
-    await cdp(tabId, "Input.dispatchKeyEvent", {
+    const down = {
       type: "keyDown",
       ...base,
       ...(!modifiers && (k.length === 1 || k === "Enter")
         ? { text: k === "Enter" ? "\r" : k }
         : {}),
-    });
-    await cdp(tabId, "Input.dispatchKeyEvent", { type: "keyUp", ...base });
+    };
+    // Pipelined keyDown/keyUp is opt-in (fastPath); the default waits for each.
+    if (pipelined.has(tabId))
+      await Promise.all([
+        cdp(tabId, "Input.dispatchKeyEvent", down),
+        cdp(tabId, "Input.dispatchKeyEvent", { type: "keyUp", ...base }),
+      ]);
+    else {
+      await cdp(tabId, "Input.dispatchKeyEvent", down);
+      await cdp(tabId, "Input.dispatchKeyEvent", { type: "keyUp", ...base });
+    }
   }
   async function perform(tabId, action, signal) {
     checkCancelled(signal);
@@ -1096,7 +1510,7 @@ export function createAutomation({
             "Navigation started but document readiness timed out; inspect current state before continuing",
             408,
           );
-        await pause(50, signal);
+        await pause(15, signal);
       }
       return { navigated: true, waitUntil: action.waitUntil || "interactive" };
     }
@@ -1104,11 +1518,60 @@ export function createAutomation({
       await key(tabId, action.key);
       return { pressed: true };
     }
+    if (type === "assert") {
+      if (typeof action.expression === "string") {
+        // A verification must produce the boolean true (promises are
+        // awaited); truthy objects, strings or numbers do not confirm anything.
+        const val = await evaluate(tabId, action.expression);
+        if (val !== true)
+          fail("assertion_failed", action.message || `Assertion expression must return true; got a value of type ${val === null ? "null" : typeof val}`, 409);
+        return { asserted: true, value: true };
+      }
+      const css = mainFrameCssSelector(action.target);
+      if (!css) fail("invalid_target", "assert requires a CSS selector target or expression");
+      const expr = `(() => {
+        const found = [];
+        const walk = root => {
+          found.push(...root.querySelectorAll(${JSON.stringify(css)}));
+          for (const el of root.querySelectorAll('*')) if (el.shadowRoot) walk(el.shadowRoot);
+        };
+        try { walk(document); } catch (err) { return { error: 'invalid_target', message: err.message || String(err) }; }
+        const count = found.length;
+        if (${action.count !== undefined} && count !== ${Number(action.count || 0)})
+          return { error: 'assertion_failed', message: 'Expected count ' + ${Number(action.count || 0)} + ', got ' + count };
+        if (count === 0) return { error: 'assertion_failed', message: 'No element matched ' + ${JSON.stringify(css)} };
+        const el = found[0];
+        const text = (el.innerText ?? el.textContent ?? '').trim();
+        if (${action.textEquals !== undefined} && text !== ${JSON.stringify(action.textEquals ?? "")})
+          return { error: 'assertion_failed', message: 'Expected text ' + ${JSON.stringify(action.textEquals ?? "")} + ', got ' + text };
+        if (${action.textIncludes !== undefined} && !text.includes(${JSON.stringify(action.textIncludes ?? "")}))
+          return { error: 'assertion_failed', message: 'Expected text to include ' + ${JSON.stringify(action.textIncludes ?? "")} + ', got ' + text };
+        if (${action.attr !== undefined}) {
+          const av = el.getAttribute(${JSON.stringify(action.attr ?? "")});
+          if (av === null) return { error: 'assertion_failed', message: 'Missing attribute ' + ${JSON.stringify(action.attr ?? "")} };
+          if (${action.attrValue !== undefined} && av !== ${JSON.stringify(action.attrValue ?? "")})
+            return { error: 'assertion_failed', message: 'Expected attr ' + ${JSON.stringify(action.attrValue ?? "")} + ', got ' + av };
+        }
+        return { asserted: true, count, text: text.slice(0, 200) };
+      })()`;
+      const res = await evaluate(tabId, expr);
+      if (res?.error) fail(res.error, action.message || res.message || res.error, 409);
+      return res;
+    }
     if (type === "wait") {
-      const deadline = Date.now() + integer(action.timeoutMs, 5000, 1, 20000),
+      const timeoutMs = integer(action.timeoutMs, 5000, 1, 20000),
         stateName = action.state || "visible";
+      const fastCss = mainFrameCssSelector(action.target);
+      if (fastCss) {
+        return await waitForCssSelector(tabId, fastCss, stateName, timeoutMs);
+      }
+      const deadline = Date.now() + timeoutMs;
+      let pollMs = 15, changed;
       do {
         checkCancelled(signal);
+        const started = Date.now();
+        // Listening starts before the look, so no change falls between them.
+        changed ||= pageChanged(tabId).then(() => { changed = null; });
         try {
           const node = await resolveNode(tabId, action.target),
             details = await nodeCall(tabId, node, "inspect");
@@ -1136,19 +1599,79 @@ export function createAutomation({
             throw error;
         }
         if (Date.now() >= deadline) break;
-        await pause(Math.min(100, deadline - Date.now()), signal);
+        // Look again as soon as the page changes, but on a page that never stops
+        // changing spend at most half the time looking.
+        const rest = Math.min(pollMs, deadline - Date.now()), breather = Math.min(rest, Date.now() - started);
+        await pause(breather, signal);
+        await Promise.race([changed, pause(rest - breather, signal)]);
+        pollMs = Math.min(50, pollMs + 10);
       } while (true);
       fail("wait_timeout", "Target did not reach the requested state", 408);
     }
+    const directCss = action.target ? mainFrameCssSelector(action.target) : null;
+    // Fused fast-path for main-frame CSS selector & ref targets without stability wait
+    const canFuseImmediate =
+      action.target &&
+      !action.timeoutMs &&
+      ["fill", "type", "select", "check", "click"].includes(type);
     let node, rect, targetOffset;
+    let fusedDone = null;
     if (action.target) {
       const deadline = Date.now() + (action.timeoutMs || 0);
       let previousRect;
       for (;;) {
         checkCancelled(signal);
         try {
-          node = await resolveNode(tabId, action.target);
-          rect = await nodeCall(tabId, node, "prepare");
+          if (directCss) {
+            if (canFuseImmediate && (type === "fill" || type === "type")) {
+              rect = await selectorCall(tabId, directCss, "prepare_focus", {
+                clear: type === "fill" || action.clear === true,
+              });
+              fusedDone = "focus";
+            } else if (canFuseImmediate && type === "select") {
+              rect = await selectorCall(tabId, directCss, "prepare_select", action);
+              fusedDone = "select";
+            } else if (canFuseImmediate && type === "check") {
+              rect = await selectorCall(tabId, directCss, "prepare_check", {
+                checked: action.checked,
+                button: action.button,
+              });
+              fusedDone = "check";
+            } else if (canFuseImmediate && type === "click") {
+              rect = await selectorCall(tabId, directCss, "prepare_click", {
+                button: action.button,
+              });
+              fusedDone = "click";
+            } else {
+              rect = await selectorCall(tabId, directCss, "prepare");
+            }
+            node = { selector: directCss };
+          } else {
+            node = await resolveNode(tabId, action.target);
+            const isMainFrame = !node.frameId || node.frameId === state(tabId).frames?.[0]?.id;
+            if (canFuseImmediate && isMainFrame && (type === "fill" || type === "type")) {
+              rect = await nodeCall(tabId, node, "prepare_focus", {
+                clear: type === "fill" || action.clear === true,
+              });
+              fusedDone = "focus";
+            } else if (canFuseImmediate && isMainFrame && type === "select") {
+              rect = await nodeCall(tabId, node, "prepare_select", action);
+              fusedDone = "select";
+            } else if (canFuseImmediate && isMainFrame && type === "check") {
+              rect = await nodeCall(tabId, node, "prepare_check", {
+                checked: action.checked,
+                button: action.button,
+              });
+              fusedDone = "check";
+            } else if (canFuseImmediate && isMainFrame && type === "click") {
+              rect = await nodeCall(tabId, node, "prepare_click", {
+                button: action.button,
+              });
+              fusedDone = "click";
+            } else {
+              rect = await nodeCall(tabId, node, "prepare");
+            }
+          }
           if (!rect.visible)
             fail("element_not_visible", "Target is not visible", 409);
           if (rect.disabled)
@@ -1160,7 +1683,9 @@ export function createAutomation({
               409,
             );
           if (type !== "scroll")
-            targetOffset = await frameOffset(tabId, node.frameId, rect);
+            targetOffset = node.frameId
+              ? await frameOffset(tabId, node.frameId, rect, ["click", "double_click", "check"].includes(type))
+              : { x: 0, y: 0 };
           if (
             action.timeoutMs &&
             ["click", "double_click", "hover", "drag", "check"].includes(type)
@@ -1181,6 +1706,7 @@ export function createAutomation({
           }
           break;
         } catch (error) {
+          fusedDone = null;
           const retryable =
             [
               "element_not_found",
@@ -1193,17 +1719,21 @@ export function createAutomation({
               /found 0\b/.test(error.message));
           if (!retryable || Date.now() >= deadline) throw error;
           if (error.code !== "element_unstable") previousRect = undefined;
-          await pause(Math.min(50, deadline - Date.now()), signal);
+          await pause(Math.min(25, deadline - Date.now()), signal);
         }
       }
       checkCancelled(signal);
     }
+    const callTarget = (op, args = {}) =>
+      node?.selector
+        ? selectorCall(tabId, node.selector, op, args)
+        : nodeCall(tabId, node, op, args);
     if (["fill", "type"].includes(type)) {
-      if (node)
-        await nodeCall(tabId, node, "focus", {
+      if (node && fusedDone !== "focus")
+        await callTarget("focus", {
           clear: type === "fill" || action.clear === true,
         });
-      else if (type === "fill")
+      else if (!node && type === "fill")
         fail("invalid_target", "fill requires an editable target");
       if (action.text === "") {
         if (node && (type === "fill" || action.clear))
@@ -1214,19 +1744,25 @@ export function createAutomation({
     }
     if (type === "select") {
       if (!node) fail("invalid_target", `${type} requires a target`);
-      return nodeCall(tabId, node, type, action);
+      if (fusedDone === "select") return { selected: rect.selected };
+      return callTarget(type, action);
     }
     if (type === "check") {
       if (!node) fail("invalid_target", "check requires a target");
-      const current = await nodeCall(tabId, node, "checkState");
-      if (current.checked === action.checked)
-        return { checked: action.checked, changed: false };
-      if (current.radio && !action.checked)
-        fail(
-          "not_checkable",
-          "Radio controls cannot be unchecked directly",
-          409,
-        );
+      if (fusedDone === "check") {
+        if (rect.alreadyMatched) return { checked: action.checked, changed: false };
+        if (rect.domClicked) return { checked: rect.checkState.checked, changed: true, strategy: "dom" };
+      } else {
+        const current = await callTarget("checkState");
+        if (current.checked === action.checked)
+          return { checked: action.checked, changed: false };
+        if (current.radio && !action.checked)
+          fail(
+            "not_checkable",
+            "Radio controls cannot be unchecked directly",
+            409,
+          );
+      }
     }
     if (type === "scroll") {
       const before = await evaluate(tabId, metadataExpression);
@@ -1236,15 +1772,16 @@ export function createAutomation({
             "(document.querySelector('main')||document.body).innerText",
           )
         : undefined;
-      if (node) await nodeCall(tabId, node, "scroll", action);
+      let settled;
+      if (node) await callTarget("scroll", action);
       else if (before.background) {
-        const at = await point(tabId, action, { allowBackground: true });
+        const at = await point(tabId, action, { allowBackground: true, prefetchedMeta: before });
         const result = await evaluate(tabId, `(${scrollAtPoint.toString()})(${JSON.stringify({ ...at, deltaX: action.deltaX || 0, deltaY: action.deltaY || 0 })})`);
         if (result?.error)
           fail(result.error, "Use a target with frameId to scroll inside a background iframe", 409);
       } else {
         // The user may switch tabs during preparation; never reactivate it.
-        const at = await point(tabId, { ...action, allowFocus: false });
+        const at = await point(tabId, { ...action, allowFocus: false }, { prefetchedMeta: before });
         await cdp(tabId, "Input.dispatchMouseEvent", {
           type: "mouseWheel",
           x: at.x,
@@ -1252,8 +1789,9 @@ export function createAutomation({
           deltaX: action.deltaX || 0,
           deltaY: action.deltaY || 0,
         });
+        settled = await awaitScrollSettled(tabId, before);
       }
-      await awaitPaint(tabId);
+      if (!settled) await awaitPaint(tabId);
       let contentChanged;
       if (action.waitForChange) {
         const deadline = Date.now() + (action.timeoutMs || 1500);
@@ -1267,7 +1805,10 @@ export function createAutomation({
           await pause(50, signal);
         } while (true);
       }
-      const after = await evaluate(tabId, metadataExpression);
+      const after =
+        settled && contentChanged === undefined
+          ? settled
+          : await evaluate(tabId, metadataExpression);
       return {
         scrolled: true,
         strategy: node || before.background ? "dom" : "wheel",
@@ -1285,15 +1826,18 @@ export function createAutomation({
           : {}),
       };
     }
+    if (fusedDone === "click" && rect.domClicked) {
+      return { clicked: true, strategy: "dom" };
+    }
     if (
       node &&
       rect.background &&
       ["click", "check"].includes(type) &&
       (!action.button || action.button === "left")
     ) {
-      if (await nodeCall(tabId, node, "click")) {
+      if (await callTarget("click")) {
         if (type === "check") {
-          const after = await nodeCall(tabId, node, "checkState");
+          const after = await callTarget("checkState");
           if (after.checked !== action.checked)
             fail(
               "checked_state_mismatch",
@@ -1306,8 +1850,12 @@ export function createAutomation({
       }
     }
     const offset = node
-      ? targetOffset || (await frameOffset(tabId, node.frameId, rect))
+      ? targetOffset || (node.frameId ? await frameOffset(tabId, node.frameId, rect) : { x: 0, y: 0 })
       : { x: 0, y: 0 };
+    const prefetchedMeta =
+      node && rect?.viewport && !node.frameId
+        ? { viewport: rect.viewport, background: rect.background }
+        : null;
     const at = await point(
       tabId,
       node
@@ -1318,6 +1866,7 @@ export function createAutomation({
             screenshotId: undefined,
           }
         : action,
+      { prefetchedMeta },
     );
     if (type === "move" || type === "hover") {
       await cdp(tabId, "Input.dispatchMouseEvent", {
@@ -1328,8 +1877,8 @@ export function createAutomation({
     }
     const button = action.button || "left",
       clickCount = type === "double_click" ? 2 : 1;
-    await cdp(tabId, "Input.dispatchMouseEvent", { type: "mouseMoved", ...at });
     if (type === "drag") {
+      await cdp(tabId, "Input.dispatchMouseEvent", { type: "mouseMoved", ...at });
       const path = action.path || [action.to],
         end = await point(tabId, {
           ...path.at(-1),
@@ -1380,22 +1929,63 @@ export function createAutomation({
       }
       return { dragged: true, end };
     }
-    for (let i = 1; i <= clickCount; i++) {
-      await cdp(tabId, "Input.dispatchMouseEvent", {
-        type: "mousePressed",
-        ...at,
-        button,
-        clickCount: i,
-      });
-      await cdp(tabId, "Input.dispatchMouseEvent", {
-        type: "mouseReleased",
-        ...at,
-        button,
-        clickCount: i,
-      });
+    const isChildFrame = !!(
+      node?.frameId &&
+      state(tabId).frames?.[0]?.id &&
+      node.frameId !== state(tabId).frames[0].id
+    );
+    if (isChildFrame || !pipelined.has(tabId)) {
+      // Default: strictly sequential mouseMoved -> mousePressed -> mouseReleased.
+      // Pipelined dispatch is opt-in (fastPath) and main-frame only. Child
+      // iframes also need proof that Chromium routes input into the subframe;
+      // without that proof, wait for frames before the click and hope.
+      const routed = !isChildFrame || (await pointerReachesFrame(tabId, node, rect, at, signal));
+      if (!routed) await awaitPaint(tabId);
+      const moved = cdp(tabId, "Input.dispatchMouseEvent", { type: "mouseMoved", ...at });
+      if (!routed) await moved;
+      else moved.catch(() => {});
+      for (let i = 1; i <= clickCount; i++) {
+        await cdp(tabId, "Input.dispatchMouseEvent", {
+          type: "mousePressed",
+          ...at,
+          button,
+          clickCount: i,
+        });
+        await cdp(tabId, "Input.dispatchMouseEvent", {
+          type: "mouseReleased",
+          ...at,
+          button,
+          clickCount: i,
+        });
+      }
+      await moved;
+      // Another question than routing: has the frame shown what the click did?
+      // It paints on its own schedule, so what is read next could miss it.
+      if (isChildFrame) await awaitPaint(tabId);
+    } else {
+      const mouseOps = [
+        cdp(tabId, "Input.dispatchMouseEvent", { type: "mouseMoved", ...at }),
+      ];
+      for (let i = 1; i <= clickCount; i++) {
+        mouseOps.push(
+          cdp(tabId, "Input.dispatchMouseEvent", {
+            type: "mousePressed",
+            ...at,
+            button,
+            clickCount: i,
+          }),
+          cdp(tabId, "Input.dispatchMouseEvent", {
+            type: "mouseReleased",
+            ...at,
+            button,
+            clickCount: i,
+          }),
+        );
+      }
+      await Promise.all(mouseOps);
     }
     if (type === "check") {
-      const after = await nodeCall(tabId, node, "checkState");
+      const after = await callTarget("checkState");
       if (after.checked !== action.checked)
         fail(
           "checked_state_mismatch",
@@ -1437,6 +2027,12 @@ export function createAutomation({
             "Only HTTP(S) and about:blank navigation is supported",
           );
       }
+      if (
+        action.type === "assert" &&
+        !action.target &&
+        typeof action.expression !== "string"
+      )
+        fail("invalid_action", "assert requires target or expression");
       if (
         action.type === "wait" &&
         !["attached", "visible", "hidden", "detached", "enabled"].includes(
@@ -1548,6 +2144,16 @@ export function createAutomation({
       return { ok: true, claim: publicClaim(claim) };
     }
     const taskMatch = p.match(/^\/api\/tasks\/([^/]+)(\/cancel)?$/);
+    if (taskMatch && batches.has(taskMatch[1])) {
+      const b = batches.get(taskMatch[1]);
+      if (b.sessionId && b.sessionId !== sessionId)
+        fail("task_owned", "Task belongs to another session", 409);
+      if (method === "POST" && taskMatch[2]) {
+        const requested = cancelBatch(b);
+        return { ok: true, task: { ...publicBatch(b), cancellationRequested: requested } };
+      }
+      return { ok: true, task: publicBatch(b) };
+    }
     if (taskMatch) {
       let task;
       try {
@@ -1598,6 +2204,9 @@ export function createAutomation({
           try {
             return { ok: true, value: await evaluate(tabId, body.expression) };
           } finally {
+            // Page script may have changed anything; cached observations are stale.
+            state(tabId).generation++;
+            state(tabId).observeCache.clear();
             signals.delete(tabId);
           }
         },
@@ -1643,6 +2252,7 @@ export function createAutomation({
                 options.maxLength === undefined
                   ? undefined
                   : Number(options.maxLength),
+              slowPng: transport === "remote",
             });
           } finally {
             signals.delete(tabId);
@@ -1661,16 +2271,137 @@ export function createAutomation({
         );
       return result.observation;
     }
+    if (p === "/api/batch" && method === "POST") {
+      // Batches are an experimental daemon feature, gated by the local daemon
+      // (BROWSER_RELAY_EXPERIMENTAL=batch); never reachable from other transports.
+      if (transport !== "local")
+        fail("feature_disabled", "/api/batch is only available through the local daemon", 404);
+      const requests = body.requests;
+      if (!Array.isArray(requests) || !requests.length || requests.length > 64)
+        fail("invalid_request", "requests must contain 1–64 sub-requests");
+      const batchId = body.taskId || `job_${crypto.randomUUID()}`;
+      if (!/^job_[\w-]{36}$/.test(batchId)) fail("invalid_task_id", "Invalid task id");
+      if (batches.has(batchId))
+        fail("duplicate_task", "Task id already exists; inspect its result instead of replaying actions", 409);
+      let preCancelled;
+      try { preCancelled = queue.get(batchId); } catch {}
+      if (preCancelled?.status === "cancelled")
+        fail("task_cancelled", "This request was cancelled before execution", 409);
+      const batch = {
+        id: batchId,
+        sessionId,
+        status: "running",
+        createdAt: Date.now(),
+        children: requests.map((sub, index) => ({ id: sub?.id ?? index, taskId: null, status: "pending" })),
+      };
+      batches.set(batchId, batch);
+      while (batches.size > 200) {
+        const [oldId, old] = batches.entries().next().value;
+        if (!old.finishedAt) break;
+        batches.delete(oldId);
+      }
+      const runOne = async (sub, index) => {
+        try { return await runChild(sub, index); }
+        catch (error) {
+          // A malformed child (e.g. an unparsable path) fails alone.
+          batch.children[index].status = "failed";
+          return { id: batch.children[index].id, ok: false, status: 400, code: "invalid_request", message: error.message || String(error) };
+        }
+      };
+      const runChild = async (sub, index) => {
+        const child = batch.children[index];
+        if (batch.cancelled) {
+          child.status = "skipped";
+          return { id: child.id, ok: false, status: 409, code: batch.cancelled, message: "Batch cancelled before this request ran", skipped: true };
+        }
+        if (!sub || typeof sub !== "object" || typeof sub.path !== "string")
+          throw new Error("Each batch entry requires a path");
+        const subPath = new URL(sub.path, "http://relay.local").pathname;
+        if (subPath === "/api/batch" || !isAutomationPath(subPath))
+          throw new Error(`Unsupported batch path: ${subPath}`);
+        const subMethod = String(sub.method || "POST").toUpperCase();
+        let subBody = sub.body && typeof sub.body === "object" ? sub.body : {};
+        let subUrl = sub.path;
+        if (isTaskRequest(subMethod, subPath)) {
+          // Every child gets a server-generated task id up front so a batch
+          // cancel can reach it whether it is queued, running or not yet
+          // submitted, and can never reach a job the batch did not create.
+          const q = new URL(sub.path, "http://relay.local");
+          const given = subMethod === "GET" ? q.searchParams.get("taskId") : subBody.taskId;
+          if (given !== undefined && given !== null) {
+            child.status = "failed";
+            return { id: child.id, ok: false, status: 400, code: "invalid_request", message: "Batch children may not set taskId; the batch assigns one" };
+          }
+          child.taskId = `job_${crypto.randomUUID()}`;
+          child.sessionId = (subMethod === "GET" ? q.searchParams.get("sessionId") : subBody.sessionId) || undefined;
+          if (subMethod === "GET") {
+            q.searchParams.set("taskId", child.taskId);
+            subUrl = q.pathname + q.search;
+          } else subBody = { ...subBody, taskId: child.taskId };
+        }
+        child.status = "running";
+        try {
+          const result = await request(subMethod, subUrl, subBody, transport);
+          child.status = result?.ok === false ? (result?.task?.status === "cancelled" ? "cancelled" : "failed") : "succeeded";
+          return {
+            id: child.id,
+            ok: result?.ok !== false,
+            status: result?.ok === false ? result.status || 400 : 200,
+            ...(child.taskId ? { taskId: child.taskId } : {}),
+            result,
+          };
+        } catch (error) {
+          child.status = error.code === "task_cancelled" || batch.cancelled ? "cancelled" : "failed";
+          return {
+            id: child.id,
+            ok: false,
+            status: error.status || 500,
+            code: error.code || "automation_failed",
+            message: error.message || String(error),
+            ...(child.taskId ? { taskId: child.taskId } : {}),
+          };
+        }
+      };
+      const parallel = body.parallel !== false;
+      let results;
+      try {
+        results = parallel
+          ? await Promise.all(requests.map((sub, i) => runOne(sub, i)))
+          : await (async () => {
+              const out = [];
+              for (let i = 0; i < requests.length; i++) out.push(await runOne(requests[i], i));
+              return out;
+            })();
+      } finally {
+        // Always finalise, so a running entry never pins the pruning queue.
+        batch.finishedAt = Date.now();
+        if (!results) batch.status = "failed";
+      }
+      batch.status = batch.cancelled ? "cancelled" : results.every((r) => r.ok) ? "completed" : "failed";
+      if (batch.cancelled)
+        batch.error = { code: batch.cancelled, message: "Batch cancelled; completed requests were not undone", status: 409 };
+      return {
+        ok: !batch.cancelled && results.every((r) => r.ok),
+        ...(batch.cancelled ? { code: batch.cancelled, status: 409, message: batch.error.message } : {}),
+        taskId: batchId,
+        count: results.length,
+        succeeded: results.filter((r) => r.ok).length,
+        results,
+        task: publicBatch(batch),
+      };
+    }
     if (p === "/api/actions" && method === "POST") {
       validate(body.actions);
+      if (body.expectUrl !== undefined && urlPatternError(body.expectUrl))
+        fail("invalid_request", `expectUrl: ${urlPatternError(body.expectUrl)}`);
       if (
-        !["none", "snapshot", "read", "screenshot", "both"].includes(
+        !["none", "snapshot", "read", "screenshot", "both", "compact"].includes(
           body.observe || "snapshot",
         )
       )
         fail(
           "invalid_request",
-          "observe must be none, snapshot, read, screenshot, or both",
+          "observe must be none, snapshot, read, screenshot, both, or compact",
         );
       if (!body.tabId)
         fail("invalid_request", "Explicit tabId is required for actions");
@@ -1682,35 +2413,335 @@ export function createAutomation({
           "async_required",
           "Tasks longer than 20 seconds must use async:true",
         );
+      const isCompoundEligible = (a) => {
+        if (!["fill", "select", "check", "click", "wait", "assert"].includes(a.type)) return false;
+        if (a.type === "assert") return typeof a.expression === "string" || !!mainFrameCssSelector(a.target);
+        if (!mainFrameCssSelector(a.target)) return false;
+        if (a.type !== "wait" && a.timeoutMs) return false;
+        if (a.button && a.button !== "left") return false;
+        return true;
+      };
+      const tryCompoundBatch = async (tabId, slice, forceDom, job, signal) => {
+        // The page program runs on its own once started. Each action boundary
+        // checks a per-run stop flag so cancellation or timeout can stop it.
+        const stopKey = `__browserRelayCompound_${crypto.randomUUID().replace(/-/g, "")}`;
+        const specs = slice.map((a) => ({
+          type: a.type,
+          selector: a.target ? mainFrameCssSelector(a.target) : null,
+          text: a.text,
+          submit: !!a.submit,
+          value: a.value,
+          checked: a.checked,
+          state: a.state || "visible",
+          timeoutMs: a.timeoutMs ?? 5000,
+          expression: a.expression,
+          textEquals: a.textEquals,
+          textIncludes: a.textIncludes,
+          attr: a.attr,
+          attrValue: a.attrValue,
+          count: a.count,
+          message: a.message,
+        }));
+        const expr = `(async () => {
+          const forceDom = ${!!forceDom};
+          const stopKey = ${JSON.stringify(stopKey)};
+          // The flag lives in this closure; the page only sees a frozen,
+          // non-configurable stop function it cannot replace or remove.
+          const control = { stopped: false };
+          Object.defineProperty(globalThis, stopKey, { value: Object.freeze(() => { control.stopped = true; return true; }), configurable: false, writable: false, enumerable: false });
+          const cancelledError = { code: 'task_cancelled', message: 'Task cancelled; later actions were not run', status: 409 };
+          const live = () => { if (control.stopped) throw cancelledError; };
+          const specs = ${JSON.stringify(specs)};
+          const results = [];
+          const findAll = (sel) => {
+            const found = [];
+            const walk = (root) => {
+              found.push(...root.querySelectorAll(sel));
+              for (const el of root.querySelectorAll('*')) if (el.shadowRoot) walk(el.shadowRoot);
+            };
+            walk(document);
+            return found;
+          };
+          const findOne = (sel) => {
+            let found;
+            try { found = findAll(sel); } catch (err) { throw { code: 'invalid_target', message: err.message || String(err) }; }
+            if (found.length !== 1) throw { code: 'invalid_target', message: 'Expected one element; found ' + found.length };
+            return found[0];
+          };
+          const hitTest = (element, x, y) => {
+            let target = element;
+            for (;;) {
+              const root = target.getRootNode();
+              const hit = root.elementFromPoint?.(x, y);
+              if (!hit || (hit !== target && !target.contains(hit))) return false;
+              if (!root.host) return true;
+              target = root.host;
+            }
+          };
+          const prepareEl = (el) => {
+            el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
+            const r = el.getBoundingClientRect(), s = getComputedStyle(el);
+            const visible = r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none';
+            if (!visible) throw { code: 'element_not_visible', message: 'Target is not visible' };
+            if (el.matches(':disabled') || el.closest('[aria-disabled="true"]'))
+              throw { code: 'element_disabled', message: 'Target is disabled' };
+            if (!hitTest(el, r.x + r.width / 2, r.y + r.height / 2))
+              throw { code: 'element_obscured', message: 'Target is covered by another element' };
+            return el;
+          };
+          const setNativeValue = (el, val) => {
+            const proto = el.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+            const desc = Object.getOwnPropertyDescriptor(proto, 'value');
+            if (desc && desc.set) desc.set.call(el, val);
+            else el.value = val;
+          };
+          const getCheckState = (el) => {
+            if (['checkbox', 'radio'].includes(el.type)) return { checked: el.checked, radio: el.type === 'radio' };
+            const role = el.getAttribute('role'), ch = el.getAttribute('aria-checked');
+            if (!['checkbox', 'radio', 'switch'].includes(role) || !['true', 'false', 'mixed'].includes(ch))
+              throw { code: 'not_checkable', message: 'not_checkable' };
+            return { checked: ch === 'mixed' ? null : ch === 'true', radio: role === 'radio' };
+          };
+          const waitForSel = (sel, stateName, tMs) => new Promise((resolve, reject) => {
+            const deadline = Date.now() + tMs;
+            const check = () => {
+              let found;
+              try { found = findAll(sel); } catch (err) { return { err: { code: 'invalid_target', message: err.message || String(err) } }; }
+              if (found.length === 0) return (stateName === 'hidden' || stateName === 'detached') ? { ok: true } : null;
+              if (found.length > 1) return { err: { code: 'invalid_target', message: 'Expected one element; found ' + found.length } };
+              const el = found[0];
+              if (stateName === 'attached') return { ok: true };
+              if (stateName === 'detached') return null;
+              const r = el.getBoundingClientRect(), s = getComputedStyle(el);
+              const visible = r.width > 0 && r.height > 0 && s.display !== 'none' && s.visibility !== 'hidden';
+              const enabled = !el.matches(':disabled') && !el.closest('[aria-disabled="true"]');
+              if (stateName === 'visible' && visible) return { ok: true };
+              if (stateName === 'enabled' && visible && enabled) return { ok: true };
+              if (stateName === 'hidden' && !visible) return { ok: true };
+              return null;
+            };
+            const imm = check();
+            if (imm) return imm.err ? reject(imm.err) : resolve();
+            let done = false, obs, iv, tm;
+            const finish = (res) => {
+              if (done) return;
+              done = true;
+              if (obs) obs.disconnect();
+              if (iv) clearInterval(iv);
+              if (tm) clearTimeout(tm);
+              if (res.err) reject(res.err); else resolve();
+            };
+            const probe = () => {
+              if (control.stopped) return finish({ err: cancelledError });
+              const r = check();
+              if (r) finish(r);
+              else if (Date.now() >= deadline) finish({ err: { code: 'wait_timeout', message: 'Target did not reach the requested state', status: 408 } });
+            };
+            if (document.documentElement) {
+              obs = new MutationObserver(probe);
+              obs.observe(document.documentElement, { childList: true, subtree: true, attributes: true, characterData: true });
+            }
+            iv = setInterval(probe, 30);
+            tm = setTimeout(() => finish({ err: { code: 'wait_timeout', message: 'Target did not reach the requested state', status: 408 } }), Math.max(1, deadline - Date.now()));
+          });
+
+          try {
+            for (const a of specs) {
+              live();
+              const t0 = performance.now();
+              if (a.type === 'fill') {
+                const el = prepareEl(findOne(a.selector));
+                const editable = el.isContentEditable || el.tagName === 'TEXTAREA' || (el.tagName === 'INPUT' && ['text','search','email','tel','url','password','number'].includes(el.type));
+                if (!editable || el.readOnly) throw { code: 'not_editable', message: 'not_editable' };
+                el.focus();
+                if (el.isContentEditable) el.textContent = a.text;
+                else setNativeValue(el, a.text);
+                el.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: a.text }));
+                el.dispatchEvent(new Event('change', { bubbles: true }));
+                if (a.submit) {
+                  const ke = { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true };
+                  el.dispatchEvent(new KeyboardEvent('keydown', ke));
+                  el.dispatchEvent(new KeyboardEvent('keypress', ke));
+                  el.dispatchEvent(new KeyboardEvent('keyup', ke));
+                }
+                results.push({ type: 'fill', elapsedMs: Math.round(performance.now() - t0), typed: true, strategy: 'dom-fused' });
+              } else if (a.type === 'select') {
+                const el = prepareEl(findOne(a.selector));
+                if (el.tagName !== 'SELECT') throw { code: 'not_select', message: 'not_select' };
+                const vals = Array.isArray(a.value) ? a.value : [a.value];
+                if (vals.some(v => !Array.from(el.options).some(o => o.value === v))) throw { code: 'option_not_found', message: 'option_not_found' };
+                if (!el.multiple && vals.length > 1) throw { code: 'not_multiple_select', message: 'not_multiple_select' };
+                if (Array.from(el.options).some(o => vals.includes(o.value) && (o.disabled || (o.parentElement?.tagName === 'OPTGROUP' && o.parentElement.disabled)))) throw { code: 'option_disabled', message: 'option_disabled' };
+                for (const opt of el.options) opt.selected = vals.includes(opt.value);
+                el.dispatchEvent(new Event('input', { bubbles: true }));
+                el.dispatchEvent(new Event('change', { bubbles: true }));
+                results.push({ type: 'select', elapsedMs: Math.round(performance.now() - t0), selected: Array.from(el.selectedOptions).map(o => o.value), strategy: 'dom-fused' });
+              } else if (a.type === 'check') {
+                const el = prepareEl(findOne(a.selector));
+                const cur = getCheckState(el);
+                if (cur.checked === a.checked) {
+                  results.push({ type: 'check', elapsedMs: Math.round(performance.now() - t0), checked: a.checked, changed: false });
+                } else {
+                  if (cur.radio && !a.checked) throw { code: 'not_checkable', message: 'Radio controls cannot be unchecked directly' };
+                  el.click();
+                  const after = getCheckState(el);
+                  if (after.checked !== a.checked) throw { code: 'checked_state_mismatch', message: 'Control did not reach requested checked state' };
+                  results.push({ type: 'check', elapsedMs: Math.round(performance.now() - t0), checked: after.checked, changed: true, strategy: 'dom-fused' });
+                }
+              } else if (a.type === 'click') {
+                const el = prepareEl(findOne(a.selector));
+                if (typeof el.click !== 'function') throw { code: 'element_action_failed', message: 'Element is not clickable' };
+                el.click();
+                results.push({ type: 'click', elapsedMs: Math.round(performance.now() - t0), clicked: true, strategy: 'dom-fused' });
+              } else if (a.type === 'wait') {
+                await waitForSel(a.selector, a.state, a.timeoutMs);
+                live();
+                results.push({ type: 'wait', elapsedMs: Math.round(performance.now() - t0), matched: true, strategy: 'dom-fused' });
+              } else if (a.type === 'assert') {
+                if (typeof a.expression === 'string') {
+                  let ok = (0, eval)(a.expression);
+                  if (ok && typeof ok.then === 'function') ok = await ok;
+                  live();
+                  if (ok !== true) throw { code: 'assertion_failed', message: a.message || ('Assertion expression must return true; got a value of type ' + (ok === null ? 'null' : typeof ok)) };
+                  results.push({ type: 'assert', elapsedMs: Math.round(performance.now() - t0), asserted: true, value: true });
+                } else {
+                  const found = findAll(a.selector);
+                  if (a.count !== undefined && found.length !== Number(a.count))
+                    throw { code: 'assertion_failed', message: 'Expected count ' + a.count + ', got ' + found.length };
+                  if (!found.length) throw { code: 'assertion_failed', message: 'No element matched ' + a.selector };
+                  const text = (found[0].innerText ?? found[0].textContent ?? '').trim();
+                  if (a.textEquals !== undefined && text !== a.textEquals)
+                    throw { code: 'assertion_failed', message: 'Expected text ' + a.textEquals + ', got ' + text };
+                  if (a.textIncludes !== undefined && !text.includes(a.textIncludes))
+                    throw { code: 'assertion_failed', message: 'Expected text to include ' + a.textIncludes + ', got ' + text };
+                  if (a.attr !== undefined) {
+                    const av = found[0].getAttribute(a.attr);
+                    if (av === null) throw { code: 'assertion_failed', message: 'Missing attribute ' + a.attr };
+                    if (a.attrValue !== undefined && av !== a.attrValue)
+                      throw { code: 'assertion_failed', message: 'Expected attr ' + a.attrValue + ', got ' + av };
+                  }
+                  results.push({ type: 'assert', elapsedMs: Math.round(performance.now() - t0), asserted: true, count: found.length });
+                }
+              }
+            }
+            return { ok: true, results };
+          } catch (err) {
+            return { ok: false, results, error: { code: err?.code || 'action_failed', message: err?.message || String(err), status: err?.status || 409 } };
+          } finally {
+            control.stopped = true;
+          }
+        })()`;
+        checkCancelled(signal);
+        const program = send(tabId, "Runtime.evaluate", {
+          expression: expr,
+          returnByValue: true,
+          awaitPromise: true,
+        });
+        let onAbort;
+        const aborted = new Promise((_, reject) => {
+          onAbort = () => reject(new TaskError("task_cancelled", "Task cancelled; completed actions were not undone", 409));
+          signal.addEventListener("abort", onAbort, { once: true });
+        });
+        let r;
+        try {
+          r = await Promise.race([program, aborted]);
+        } catch (error) {
+          if (signal.aborted) {
+            // Raise the stop flag, then keep the tab queued until the page has
+            // seen it (JS is single-threaded, so the program cannot start
+            // another action afterwards) and the program has wound down.
+            const stop = send(tabId, "Runtime.evaluate", {
+              expression: `(() => { const f = globalThis[${JSON.stringify(stopKey)}]; return typeof f === "function" && f() === true; })()`,
+              returnByValue: true,
+            }).then((res) => res?.result?.value === true, () => false);
+            // Confirmed stop: the page cannot start another action, so wait
+            // at most 2 s for it to wind down. Unconfirmed: hold the tab until
+            // the program itself settles (or its context is destroyed).
+            job.hold(stop.then((confirmed) => confirmed
+              ? Promise.race([program.catch(() => {}), new Promise((resolve) => setTimeout(resolve, 2000))])
+              : program.catch(() => {})));
+          }
+          // The page program may have run any number of actions before the
+          // abort or timeout; the count of completed actions is unknown.
+          job.progressUncertain = true;
+          throw error;
+        } finally {
+          signal.removeEventListener("abort", onAbort);
+        }
+        if (r.exceptionDetails) {
+          job.progressUncertain = true;
+          fail("element_action_failed", r.exceptionDetails.text || "Compound batch failed", 422);
+        }
+        return r.result?.value;
+      };
       const { id, done } = startJob(
         tabId,
         async (job, signal) => {
           sessions.check(tabId, sessionId);
           signals.set(tabId, signal);
           try {
-            for (const [index, action] of body.actions.entries()) {
-              checkCancelled(signal);
-              job.currentAction = { index, type: action.type };
-              const start = Date.now(),
-                result = await perform(tabId, action, signal);
-              job.results.push({
-                type: action.type,
-                elapsedMs: Date.now() - start,
-                ...result,
-              });
-              job.currentAction = undefined;
+            if (body.expectUrl !== undefined) {
+              // Page precondition, checked inside the job so nothing else can
+              // act on the tab between this check and the first action.
+              const href = await evaluate(tabId, "location.href");
+              if (!matchesUrlPattern(body.expectUrl, href))
+                fail("precondition_failed", `Tab is on ${href}, not ${body.expectUrl}; no actions were run`, 412);
             }
+            const forceDom = body.fastPath === true || body.strategy === "fast" || body.strategy === "dom";
+            if (forceDom) pipelined.add(tabId);
+            // Synthetic (fused DOM) execution is opt-in only.
+            const canCompoundAll =
+              forceDom &&
+              body.actions.length >= 2 &&
+              body.actions.every(isCompoundEligible);
+            let compoundHandled = false;
+            if (canCompoundAll) {
+              const compound = await tryCompoundBatch(tabId, body.actions, forceDom, job, signal);
+              if (compound && !compound.__fallback) {
+                for (const item of compound.results || []) job.results.push(item);
+                if (!compound.ok) {
+                  fail(
+                    compound.error?.code || "action_failed",
+                    compound.error?.message || "Compound batch failed",
+                    compound.error?.status || 409,
+                  );
+                }
+                compoundHandled = true;
+              }
+            }
+            if (!compoundHandled) {
+              for (const [index, action] of body.actions.entries()) {
+                checkCancelled(signal);
+                job.currentAction = { index, type: action.type };
+                const start = Date.now(),
+                  result = await perform(tabId, action, signal);
+                job.results.push({
+                  type: action.type,
+                  elapsedMs: Date.now() - start,
+                  ...result,
+                });
+                job.currentAction = undefined;
+              }
+            }
+            state(tabId).generation++;
+            state(tabId).observeCache.clear();
             checkCancelled(signal);
             return body.observe === "none"
               ? undefined
               : await observe(tabId, {
                   mode: body.observe,
+                  compact: body.compact === true,
                   sessionId: body.sessionId,
                   diff: body.diff !== false,
                   maxLength: body.maxLength,
+                  slowPng: transport === "remote",
                 });
           } finally {
+            // Successful, failed or cancelled: the page may have changed.
+            state(tabId).generation++;
+            state(tabId).observeCache.clear();
             await releaseInputs(tabId);
+            pipelined.delete(tabId);
             signals.delete(tabId);
           }
         },

@@ -42,7 +42,10 @@ export function createTaskQueue({ limit = 100 } = {}) {
     startedAt: job.startedAt,
     finishedAt: job.finishedAt,
     results: job.results,
-    completedActions: job.results.length,
+    // null when the executor cannot say how many actions ran (a fused page
+    // program that was aborted or timed out); callers must assume a write.
+    completedActions: job.progressUncertain ? null : job.results.length,
+    ...(job.progressUncertain ? { progressUncertain: true } : {}),
     observation: job.observation,
     error: job.error,
     interruptedAction:
@@ -89,7 +92,11 @@ export function createTaskQueue({ limit = 100 } = {}) {
       createdAt: Date.now(),
       results: [],
       controller: new AbortController(),
+      // Work that can still touch the page after `run` settles (a page-side
+      // program told to stop). The tab stays queued until every hold settles.
+      holds: [],
     };
+    job.hold = (promise) => { job.holds.push(Promise.resolve(promise).catch(() => {})); };
     jobs.set(id, job);
     const previous = tails.get(tabId) || Promise.resolve();
     const done = previous
@@ -123,9 +130,10 @@ export function createTaskQueue({ limit = 100 } = {}) {
         }
         return publicJob(job);
       });
-    tails.set(tabId, done);
-    done.finally(() => {
-      if (tails.get(tabId) === done) tails.delete(tabId);
+    const tail = done.then(() => Promise.all(job.holds));
+    tails.set(tabId, tail);
+    tail.finally(() => {
+      if (tails.get(tabId) === tail) tails.delete(tabId);
     });
     return { id, done };
   }
@@ -152,6 +160,9 @@ export function createTaskQueue({ limit = 100 } = {}) {
     }
     get(id);
     const job = jobs.get(id);
+    // A caller acting for a session may only cancel that session's jobs.
+    if (sessionId !== undefined && job.sessionId && job.sessionId !== sessionId)
+      throw new TaskError("task_owned", "Task belongs to another session", 409);
     if (!job.finishedAt) {
       job.cancelReason = reason;
       job.controller.abort();
@@ -175,7 +186,7 @@ export function createTaskQueue({ limit = 100 } = {}) {
         tabId: j.tabId,
         sessionId: j.sessionId,
         status: j.status,
-        completedActions: j.results.length,
+        completedActions: j.progressUncertain ? null : j.results.length,
       }));
   const cancelAll = () => {
     const pending = active();

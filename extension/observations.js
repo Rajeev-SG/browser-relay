@@ -25,7 +25,23 @@ const whitespace = (value) =>
     .replace(/\s+/g, " ")
     .trim();
 
-export function observationRecords(data, { mode = "snapshot", rootRef } = {}) {
+const interactiveRoles = new Set([
+  "textbox",
+  "searchbox",
+  "button",
+  "checkbox",
+  "radio",
+  "combobox",
+  "switch",
+  "link",
+  "option",
+  "menuitem",
+  "tab",
+  "slider",
+  "spinbutton",
+]);
+
+export function observationRecords(data, { mode = "snapshot", rootRef, compact = false } = {}) {
   const byRef = new Map(data.nodes.filter((n) => n.ref).map((n) => [n.ref, n]));
   const children = new Map();
   for (const node of data.nodes) {
@@ -55,28 +71,38 @@ export function observationRecords(data, { mode = "snapshot", rootRef } = {}) {
       (whitespace(node.name) === whitespace(descendants.map((child) => child.name || "").join(" ")) ||
         descendants.some((child) => whitespace(child.name) === whitespace(node.name)));
     const name = repeatedSummary ? "" : whitespace(node.name);
-    const hasLine =
-      !redundant &&
-      (name ||
-        structural ||
-        node.url ||
-        [
-          "textbox",
-          "searchbox",
-          "button",
-          "checkbox",
-          "radio",
-          "combobox",
-        ].includes(node.role));
+    const interactive = interactiveRoles.has(node.role);
+    const hasLine = compact
+      ? !redundant &&
+        (interactive ||
+          node.role === "heading" ||
+          node.role === "status" ||
+          (node.role === "StaticText" && name) ||
+          (structural && name && ["group", "form", "region", "dialog", "navigation", "Iframe"].includes(node.role)))
+      : !redundant &&
+        (name ||
+          structural ||
+          node.url ||
+          [
+            "textbox",
+            "searchbox",
+            "button",
+            "checkbox",
+            "radio",
+            "combobox",
+          ].includes(node.role));
     if (hasLine) {
       const attrs = Object.entries(node).filter(
         ([k, v]) =>
           !["ref", "role", "name", "frameId", "parentRef", "within"].includes(
             k,
-          ) && v !== undefined,
+          ) &&
+          v !== undefined &&
+          (!compact || (v !== false && k !== "focused")),
       );
+      const indent = compact ? "" : "  ".repeat(Math.min(depth, 24));
       const line =
-        `${"  ".repeat(Math.min(depth, 24))}[${node.ref || "-"}] ${node.role}${name ? " " + JSON.stringify(name) : ""}` +
+        `${indent}[${node.ref || "-"}] ${node.role}${name ? " " + JSON.stringify(name) : ""}` +
         attrs.map(([k, v]) => ` ${k}=${JSON.stringify(v)}`).join("") +
         (node.frameId !== data.frames[0]?.id ? ` frame=${node.frameId}` : "");
       records.set(node.ref || `text_${records.size}`, line);
