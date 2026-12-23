@@ -1,5 +1,6 @@
 // node run.mjs <arm> <runs per task> [task id]   — one run at a time, every run recorded.
 import { appendFileSync, mkdirSync } from "node:fs";
+import { loadavg } from "node:os";
 import { fileURLToPath } from "node:url";
 import { startEnv, freshTab, assertIsolated } from "./env.mjs";
 import { runPilot } from "./pilot.mjs";
@@ -29,7 +30,7 @@ try {
         : await runPilot({ request: e.relay.request, tabId, sessionId: `${arm}_${task.id}_${run}_${Date.now()}`, origin: e.fixtures.base, goal: task.goal, ...armOf(arm) });
       const check = await task.verify({ page, answer: r.answer, run }).catch((error) => ({ ok: false, shown: error.message }));
       const correct = r.outcome === "done" && check.ok;
-      appendFileSync(`${RESULTS}${only === "practice" ? "practice-" : ""}${arm}.jsonl`, JSON.stringify({ arm, task: task.id, run, at: new Date().toISOString(), correct, ...check, ...r }) + "\n");
+      appendFileSync(`${RESULTS}${only === "practice" ? "practice-" : ""}${arm}.jsonl`, JSON.stringify({ arm, task: task.id, run, load: loadavg()[0], at: new Date().toISOString(), correct, ...check, ...r }) + "\n");
       const steps = r.steps ? `steps=${r.steps.length} medStep=${median(r.steps.map((s) => s.ms)).toFixed(0)}ms medModel=${median(r.steps.map((s) => s.modelMs)).toFixed(0)}ms refused=${r.refused}` : `turns=${r.turns} denials=${r.denials.length} blocked=${r.blocked}`;
       right += correct;
       if (!["A", "B"].includes(arm) && i === 5 && !right) halted = true;

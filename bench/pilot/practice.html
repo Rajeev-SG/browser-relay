@@ -4,7 +4,7 @@
 const app=document.getElementById('app'),out=document.getElementById('out');
 const pages=[
  ()=>`<label>Organiser <input id="v"></label> <button>Continue</button>`,
- ()=>`<p>Pick the Atrium room.</p><label>Room <select id="v"><option value="">Choose</option><option>Library</option><option>Atrium</option></select></label> <button>Continue</button>`,
+ ()=>`<p>Pick the Atrium room.</p><label>Room <select id="v"><option value="">Choose</option><option value="rm-1">Library</option><option value="rm-2">Atrium</option></select></label> <button>Continue</button>`,
  ()=>`<p>Tick the catering box first.</p><label><input type="checkbox" id="v"> Catering needed</label> <button>Continue</button>`,
  ()=>`<p>Open the parking details first.</p><button type="button" aria-expanded="false" onclick="this.setAttribute('aria-expanded','true');d.hidden=false">Parking details</button><div id="d" hidden>Bay 4.</div> <button>Continue</button>`,
  ()=>`<label>Note <input id="v"></label><p>Press Enter in the note box to add it.</p><ul id="notes"></ul> <button>Continue</button>`,

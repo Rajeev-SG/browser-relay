@@ -136,7 +136,7 @@ export async function runPilot({ request, tabId, sessionId, origin, goal, brain 
             catch (error) {
               if (!(selectByText && action.type === "select" && /option/i.test(`${error.code} ${error.message}`))) throw error;
               const { result } = await request("POST", "/api/eval", { tabId, sessionId, expression: `(()=>{const t=${JSON.stringify(action.value)};for(const s of document.querySelectorAll("select"))for(const o of s.options)if(o.text.trim()===t)return o.value;return t})()` });
-              task = await act({ ...action, value: result });
+              task = await act({ ...action, value: String(result?.value) });
             }
             const settled = await settle(task.observation, ["click", "key"].includes(action.type));
             changes = changes && !settled.full ? `${changes}\n${settled.changes}` : settled.changes;
