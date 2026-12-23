@@ -307,10 +307,13 @@ export function createAutomation({
         .finally(() => signal.removeEventListener("abort", abort));
     });
   }
+  // Tabs whose control was withdrawn (the user cancelled debugging, or the tab
+  // closed). `send` attaches on demand, so cleanup must not touch them.
+  const withdrawn = new Set();
   async function releaseInputs(tabId) {
     const held = heldInputs.get(tabId);
     heldInputs.delete(tabId);
-    if (!held?.size) return;
+    if (!held?.size || withdrawn.has(tabId)) return;
     await Promise.allSettled(
       [...held.values()].reverse().map(({ method, params }) => {
         const { text, ...rest } = params;
@@ -1611,7 +1614,8 @@ export function createAutomation({
     } finally {
       // Raw send, like releaseInputs: a cancelled task must still give the
       // page its own dialog functions back.
-      await send(tabId, "Runtime.evaluate", { expression: repeatCleanup, returnByValue: true }).catch(() => {});
+      if (!withdrawn.has(tabId))
+        await send(tabId, "Runtime.evaluate", { expression: repeatCleanup, returnByValue: true }).catch(() => {});
     }
   }
   async function perform(tabId, action, signal) {
@@ -2232,6 +2236,7 @@ export function createAutomation({
         const finish = onActivity(tabId);
         const abort = () => finish(true);
         signal.addEventListener('abort', abort, { once: true });
+        withdrawn.delete(tabId);
         try { return await run(task, signal); }
         finally {
           signal.removeEventListener('abort', abort);
@@ -2963,6 +2968,7 @@ export function createAutomation({
         if (c.sessionId === sessionId) children.get(tabId).delete(id);
     },
     close: (tabId) => {
+      withdrawn.add(tabId);
       invalidate(tabId);
       sessions.forget(tabId);
       children.delete(tabId);
