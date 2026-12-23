@@ -388,7 +388,8 @@ test('Should-fix: /ws refuses non-loopback peers even when the relay binds a wid
   const { WebSocket } = await import('ws');
   // Bind only to the LAN address for the life of this test; no extension attaches.
   const relay = await startRelay(t, { BROWSER_RELAY_HOST: lan.address }, lan.address);
-  const ws = new WebSocket(`ws://${lan.address}:${relay.port}/ws`);
+  // A forged loopback Host gets past the Host check; the peer address must still refuse it.
+  const ws = new WebSocket(`ws://${lan.address}:${relay.port}/ws`, { headers: { host: `127.0.0.1:${relay.port}` } });
   const status = await new Promise((resolve) => {
     ws.on('unexpected-response', (_req, res) => resolve(res.statusCode));
     ws.on('open', () => resolve(101));

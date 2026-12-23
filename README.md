@@ -373,6 +373,7 @@ The same endpoints are reachable remotely: a CLI running with `--remote-device-i
 | `BROWSER_RELAY_URL` | `http://127.0.0.1:18795` | Relay base URL used by CLI browser commands and MCP |
 | `BROWSER_RELAY_HOST` | `127.0.0.1` | HTTP and WebSocket bind address |
 | `BROWSER_RELAY_PORT` | `18795` | HTTP and WebSocket port |
+| `BROWSER_RELAY_EXTENSION_IDS` | — | Extra Chrome extension ids (comma list) allowed to connect, for an extension loaded from a folder other than the installed package. Requests must also use a loopback `Host` (`127.0.0.1`, `localhost`, `[::1]`) and the relay port |
 | `BROWSER_RELAY_REMOTE_DEVICE_ID` | — | Remote Device ID (or alias) used when no `--remote-device-id` flag is passed |
 | `BROWSER_RELAY_REMOTE_HOST` | `https://relay.linso.ai` | Public relay URL for remote commands |
 | `BROWSER_RELAY_EXPERIMENTAL` | — | Comma list of experimental features to enable: `batch` (`/api/batch`), `ws` (`/ws` client RPC), `workflow` (workflow replay), `adaptive` (adaptive planner), or `all`. All are off by default. Fused DOM execution and pipelined input are per request: pass `fastPath: true` to `/api/actions` |

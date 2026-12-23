@@ -347,6 +347,7 @@ curl -X POST http://127.0.0.1:18795/api/click \
 | `BROWSER_RELAY_URL` | `http://127.0.0.1:18795` | CLI 浏览器命令和 MCP 使用的 relay 地址 |
 | `BROWSER_RELAY_HOST` | `127.0.0.1` | HTTP 和 WebSocket 监听地址 |
 | `BROWSER_RELAY_PORT` | `18795` | HTTP 和 WebSocket 端口 |
+| `BROWSER_RELAY_EXTENSION_IDS` | — | 额外允许连接的 Chrome 扩展 ID(逗号分隔),用于从安装包以外的目录加载扩展的情况。请求的 `Host` 还必须是本机回环地址(`127.0.0.1`、`localhost`、`[::1]`)加 relay 端口 |
 | `BROWSER_RELAY_REMOTE_DEVICE_ID` | — | 未传 `--remote-device-id` 时使用的远程 Device ID(或别名) |
 | `BROWSER_RELAY_REMOTE_HOST` | `https://relay.linso.ai` | 远程命令使用的公网 Relay 服务地址 |
 
