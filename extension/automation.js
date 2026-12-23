@@ -1535,6 +1535,11 @@ export function createAutomation({
     } catch (error) {
       if (error.code === "ambiguous_target") return { found: true, visible: true, enabled: true, ambiguous: true };
       if (["element_not_found", "stale_ref"].includes(error.code)) return { found: false, visible: false };
+      // A selector reports how many it matched: none yet is "not there", and
+      // several is as ambiguous as a role that matches several.
+      const matched = error.code === "invalid_target" && /Expected one element; found (\d+)/.exec(error.message);
+      if (matched)
+        return matched[1] === "0" ? { found: false, visible: false } : { found: true, visible: true, enabled: true, ambiguous: true };
       throw error;
     }
   }
@@ -1564,7 +1569,10 @@ export function createAutomation({
     }
   }
   async function repeat(tabId, action, signal) {
-    const { action: step, until } = action;
+    const { until } = action;
+    // No readiness wait inside a step: the page could move to another site
+    // while it waited, after the site check. repeatSettle does the waiting.
+    const { timeoutMs: _, ...step } = action.action;
     const maxSteps = integer(action.maxSteps, 20, 1, 100);
     const deadline = Date.now() + integer(action.timeoutMs, 15000, 1, 20000);
     let repeated = 0;
@@ -1611,6 +1619,10 @@ export function createAutomation({
         if (added.length && action.onNewControl !== "continue") return done("new_control", { controls: added });
         before = after;
       }
+    } catch (error) {
+      // Once a step has run, an error must not read as "nothing happened".
+      if (!repeated || error.code === "task_cancelled") throw error;
+      return done("action_failed", { error: { code: error.code, message: error.message } });
     } finally {
       // Raw send, like releaseInputs: a cancelled task must still give the
       // page its own dialog functions back.

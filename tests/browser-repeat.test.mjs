@@ -23,6 +23,7 @@ test("repeat an action until something happens", { skip: process.env.BROWSER_REL
   };
 
   await check("target appears", "", { until: { target: item(3) } }, 2, "until");
+  await check("selector not there yet", "", { until: { target: { selector: "a[href$='never']" } }, maxSteps: 2 }, 2, "limit");
   await check("target goes", "", { until: { target: item(1), state: "hidden" } }, 1, "until");
   await check("already there", "", { until: { target: item(1) } }, 0, "until");
   await check("control disabled", "", {}, 5, "disabled");
