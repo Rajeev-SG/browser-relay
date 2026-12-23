@@ -1,11 +1,11 @@
 <!doctype html>
 <html lang="en-GB"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Browser Relay, tuned for speed</title>
-<meta name="description" content="Your AI agent finishes whole browser jobs about 1.75× faster than with the original Browser Relay 1.5.4, in the Chrome you are already signed in to. An independent project that began as a fork.">
+<title>Browser Relay, tuned for speed: browser commands 3.7× faster on average</title>
+<meta name="description" content="Browser commands run 3.7× faster on average than the original Browser Relay 1.5.4. The typical command is about 2× faster, and whole AI jobs finish 1.75× sooner.">
 <link rel="canonical" href="https://rajeev-sg.github.io/browser-relay/">
 <meta property="og:type" content="website"><meta property="og:url" content="https://rajeev-sg.github.io/browser-relay/">
-<meta property="og:title" content="Browser Relay, tuned for speed">
-<meta property="og:description" content="About 1.75× faster on whole browser jobs than the original Browser Relay, in the Chrome you are already signed in to.">
+<meta property="og:title" content="Browser commands run 3.7× faster on average">
+<meta property="og:description" content="Than the original Browser Relay 1.5.4. The typical command is about 2× faster, and whole AI jobs finish 1.75× sooner.">
 <meta property="og:image" content="https://rajeev-sg.github.io/browser-relay/og.png"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%232f6b4e'/%3E%3Cpath d='M8 9l7 7-7 7M17 9l7 7-7 7' fill='none' stroke='%23fbf6ee' stroke-width='3.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
@@ -43,7 +43,8 @@ h1 em{font-style:normal;white-space:nowrap;background:url("data:image/svg+xml,%3
 .gain{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:34px 36px}
 .big{font-size:64px;line-height:1.05;font-weight:600;letter-spacing:-.035em;color:var(--moss);font-variant-numeric:tabular-nums}
 .big span{font-size:24px;letter-spacing:0;color:var(--ink);font-weight:500}
-.context{margin-top:14px;color:var(--mute);font-size:17px}.big .about{display:block;font-size:20px;color:var(--mute);margin-bottom:6px}
+.context{margin-top:14px;color:var(--mute);font-size:15px}.say{font-size:19px;line-height:1.4}.also{margin-top:18px;padding-top:16px;border-top:1px solid var(--line);font-size:19px;line-height:1.5}
+.bars{display:block}.bars i,.key i.o,.key i.n{display:block;height:7px;border-radius:4px;min-width:3px}.bars i+i{margin-top:4px}i.o{background:var(--sand)}i.n{background:var(--moss)}.key i.o,.key i.n{display:inline-block;width:14px}
 .key{display:flex;flex-wrap:wrap;gap:6px 24px;margin-top:28px;font-size:16px;color:var(--mute)}
 .key i,.track i.a,.track i.b{display:inline-block;width:13px;height:13px;border-radius:50%}
 .key i{margin-right:8px;vertical-align:-1px}
@@ -99,13 +100,22 @@ button{font:inherit;font-size:16px;background:transparent;color:var(--ink);borde
 <p class="lead">Browser Relay lets an AI agent use the Chrome you are already signed in to. This version is tuned to get the job done in less time.</p>
 <div class="cta"><a class="btn" href="#install">Install it</a><a href="https://github.com/Rajeev-SG/browser-relay">Read the code</a></div>
 </div>
-<div class="gain"><p class="big"><span class="about">About</span>1.75× <span>faster</span></p>
-<p class="context">on whole browser jobs than the original Browser Relay 1.5.4. Claude Sonnet 5.6, six jobs, three runs each, every answer right.</p></div>
+<div class="gain"><p class="say">Browser commands run</p><p class="big">3.7× <span>faster on average</span></p>
+<p class="say">than the original Browser Relay 1.5.4.</p>
+<p class="also">The typical (median) command is about 2× faster, and whole AI jobs finish <strong>1.75× sooner</strong>: 274 s to 156 s for six jobs, all answers right.</p>
+<p class="context">The average is a geometric mean over 49 everyday operations, 9 of them timed on a fresh tab for both builds; the largest gains are on tabs you are not looking at, where the original takes 1 to 2 seconds.</p></div>
 </header>
 <main>
+<section id="commands">
+<h2>Time for each command, against the original</h2>
+<p class="lead">Familiar commands, no AI involved. Each pair of bars is drawn against the original's own time, so a shorter green bar means a bigger gain.</p>
+<p class="key"><span><i class="o"></i>Original 1.5.4</span><span><i class="n"></i>This version</span></p><figure class="cmd"><ul><li><span class="t">Click</span><span class="bars"><i class="o" style="width:100.0%"></i><i class="n" style="width:12.2%"></i></span><span class="v"><span class="sr">before </span>13.0<span class="sr">, after </span> <strong>1.6</strong> ms</span></li><li><span class="t">Read a page</span><span class="bars"><i class="o" style="width:100.0%"></i><i class="n" style="width:13.0%"></i></span><span class="v"><span class="sr">before </span>32.1<span class="sr">, after </span> <strong>4.2</strong> ms</span></li><li><span class="t">Observe a page</span><span class="bars"><i class="o" style="width:100.0%"></i><i class="n" style="width:13.2%"></i></span><span class="v"><span class="sr">before </span>31.1<span class="sr">, after </span> <strong>4.1</strong> ms</span></li><li><span class="t">Screenshot</span><span class="bars"><i class="o" style="width:100.0%"></i><i class="n" style="width:74.1%"></i></span><span class="v"><span class="sr">before </span>69.3<span class="sr">, after </span> <strong>51.4</strong> ms</span></li><li><span class="t">Read, from the command line</span><span class="bars"><i class="o" style="width:100.0%"></i><i class="n" style="width:62.3%"></i></span><span class="v"><span class="sr">before </span>122<span class="sr">, after </span> <strong>76</strong> ms</span></li><li><span class="t">Grouped click in a background tab</span><span class="bars"><i class="o" style="width:100.0%"></i><i class="n" style="width:0.6%"></i></span><span class="v"><span class="sr">before </span>991<span class="sr">, after </span> <strong>6.3</strong> ms</span></li><li><span class="t">Navigate (no change)</span><span class="bars"><i class="o" style="width:99.9%"></i><i class="n" style="width:100.0%"></i></span><span class="v"><span class="sr">before </span>509<span class="sr">, after </span> <strong>510</strong> ms</span></li></ul></figure>
+<p class="note">Typical milliseconds per command. All 49 operations are in <a href="https://github.com/Rajeev-SG/browser-relay/blob/rajeev/main/docs/speed/README.md">the raw results</a>.</p>
+</section>
+
 <section id="total">
-<h2>Time for each job, against the original</h2>
-<p class="lead">The same six browser jobs, done by the original Browser Relay 1.5.4 and by this version. Typical seconds per job; further left is quicker.</p>
+<h2>Whole AI jobs, start to finish</h2>
+<p class="lead">Whole jobs finish 1.75× sooner. The same six browser jobs, done by Claude Sonnet 5.6 with the original Browser Relay 1.5.4 and by this version. Typical seconds per job; further left is quicker.</p>
 <p class="key"><span><i class="b"></i>Original 1.5.4</span><span><i class="a"></i>This version</span></p><figure><ul><li><span class="t">Fill a five-step form</span><span class="track"><i class="line" style="left:47.1%;width:49.3%"></i><i class="b" style="left:96.4%"></i><i class="a" style="left:47.1%"></i></span><span class="v"><span class="sr">before </span>67.5<span class="sr">, after </span> <strong>33.0</strong> s</span></li><li><span class="t">Search and page through results</span><span class="track"><i class="line" style="left:26.0%;width:3.3%"></i><i class="b" style="left:29.3%"></i><i class="a" style="left:26.0%"></i></span><span class="v"><span class="sr">before </span>20.5<span class="sr">, after </span> <strong>18.2</strong> s</span></li><li><span class="t">Compare books across pages</span><span class="track"><i class="line" style="left:22.6%;width:40.0%"></i><i class="b" style="left:62.6%"></i><i class="a" style="left:22.6%"></i></span><span class="v"><span class="sr">before </span>43.8<span class="sr">, after </span> <strong>15.8</strong> s</span></li><li><span class="t">Filter a dashboard</span><span class="track"><i class="line" style="left:49.3%;width:37.7%"></i><i class="b" style="left:87.0%"></i><i class="a" style="left:49.3%"></i></span><span class="v"><span class="sr">before </span>60.9<span class="sr">, after </span> <strong>34.5</strong> s</span></li><li><span class="t">Slow and covered buttons</span><span class="track"><i class="line" style="left:42.6%;width:27.1%"></i><i class="b" style="left:69.7%"></i><i class="a" style="left:42.6%"></i></span><span class="v"><span class="sr">before </span>48.8<span class="sr">, after </span> <strong>29.8</strong> s</span></li><li><span class="t">A surprise dialog, a long page</span><span class="track"><i class="line" style="left:35.9%;width:11.0%"></i><i class="b" style="left:46.9%"></i><i class="a" style="left:35.9%"></i></span><span class="v"><span class="sr">before </span>32.8<span class="sr">, after </span> <strong>25.1</strong> s</span></li></ul></figure>
 <p class="note">Added together, the six jobs took 274 seconds on the original and 156 seconds here. The likely range for the gain is 1.6× to 2.0×. All 36 runs gave the right answer. Measured with one model on one Apple silicon Mac, December 2026.</p>
 <details style="margin-top:34px;border-bottom:1px solid var(--line)"><summary>The latest step on its own</summary>
@@ -205,7 +215,7 @@ browser-relay skill install --agent claude-code codex</pre>
 <li>One model (Claude Sonnet 5.6) and one Mac, six jobs, three runs each. Your sites will differ.</li>
 <li>This version's final choices were made after seeing results on these jobs, so they are not unseen tests for it.</li>
 <li>Clicking inside a frame from another site is slightly slower: 64 ms against 50.</li>
-<li>Most of the remaining time is the model thinking, so faster clicks alone do little for a whole job.</li>
+<li>Model thinking is most of a whole job. That is why the 3.7× average for commands does not carry over: whole jobs finish 1.75× sooner.</li>
 <li>What did not help: handing browser work to a second, fresh agent (1.0× to 1.1×), and using small decision models as pilots, which failed our accuracy marks.</li>
 <li>In a stress test of very rapid page loads, Chromium itself crashed a few times with an earlier version of this speed work, and never without it. The cause is not known.</li>
 <li>On Windows the check on which extension is connecting is not applied. Web pages are still refused there.</li>

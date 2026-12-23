@@ -1,4 +1,4 @@
-"""Build the page from data.json.  uv run python build.py [--readme-chart PATH] [--og PATH]
+"""Build the page from data.json.  uv run python build.py [--readme-chart PATH] [--commands-chart PATH] [--og PATH]
 
 "total" is the original 1.5.4 against this version; "step" is our previous build
 against this version. They are separate measurements: never multiply them.
@@ -45,6 +45,41 @@ def chart():
     return "".join(out)
 
 
+def commands_chart():
+    """Two bars per command, each pair scaled to the original's own time."""
+    out = ['<p class="key"><span><i class="o"></i>Original 1.5.4</span><span><i class="n"></i>This version</span></p>',
+           '<figure class="cmd"><ul>']
+    for name, b, a, bt, at in D["commands"]:
+        top = max(a, b)
+        out.append(
+            f'<li><span class="t">{escape(name)}</span><span class="bars">'
+            f'<i class="o" style="width:{b / top * 100:.1f}%"></i><i class="n" style="width:{a / top * 100:.1f}%"></i></span>'
+            f'<span class="v"><span class="sr">before </span>{bt}<span class="sr">, after </span> <strong>{at}</strong> ms</span></li>')
+    out.append("</ul></figure>")
+    return "".join(out)
+
+
+def commands_svg():
+    """The same bars as an SVG for the README."""
+    width, left, bar = 640, 270, 250
+    out = ['<rect x="0" y="13" width="14" height="7" rx="3.5" fill="#a8967c"/><text x="20" y="21" class="m">Original 1.5.4</text>'
+           '<rect x="150" y="13" width="14" height="7" rx="3.5" fill="#2f6b4e"/><text x="170" y="21" class="m">This version</text>'
+           f'<text x="{width}" y="21" text-anchor="end" class="m">milliseconds</text>']
+    y = 30
+    for name, b, a, bt, at in D["commands"]:
+        y += 36
+        top = max(a, b)
+        out.append(f'<text x="0" y="{y}">{escape(name)}</text>'
+                   f'<rect x="{left}" y="{y - 12}" width="{max(b / top * bar, 3):.1f}" height="7" rx="3.5" fill="#a8967c"/>'
+                   f'<rect x="{left}" y="{y - 2}" width="{max(a / top * bar, 3):.1f}" height="7" rx="3.5" fill="#2f6b4e"/>'
+                   f'<text x="{width}" y="{y}" text-anchor="end" class="m">{bt} <tspan fill="#2f6b4e" font-weight="700" dx="8">{at}</tspan></text>')
+    height = y + 20
+    return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="-16 0 {width + 32} {height}" width="{width + 32}" height="{height}" '
+            'font-family="Georgia, serif" font-size="15">'
+            f'<style>text{{fill:#2b251d}}.m{{fill:#675d50}}</style><rect x="-16" width="{width + 32}" height="{height}" rx="12" fill="#fffdf9"/>'
+            + "".join(out) + "</svg>\n")
+
+
 def step_rows():
     rows = []
     for m in D["step"]["models"]:
@@ -58,12 +93,12 @@ ops_rows = "".join(
 
 PAGE = r"""<!doctype html>
 <html lang="en-GB"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Browser Relay, tuned for speed</title>
-<meta name="description" content="Your AI agent finishes whole browser jobs about @FASTER@ faster than with the original Browser Relay 1.5.4, in the Chrome you are already signed in to. An independent project that began as a fork.">
+<title>Browser Relay, tuned for speed: browser commands 3.7× faster on average</title>
+<meta name="description" content="Browser commands run 3.7× faster on average than the original Browser Relay 1.5.4. The typical command is about 2× faster, and whole AI jobs finish @FASTER@ sooner.">
 <link rel="canonical" href="@URL@">
 <meta property="og:type" content="website"><meta property="og:url" content="@URL@">
-<meta property="og:title" content="Browser Relay, tuned for speed">
-<meta property="og:description" content="About @FASTER@ faster on whole browser jobs than the original Browser Relay, in the Chrome you are already signed in to.">
+<meta property="og:title" content="Browser commands run 3.7× faster on average">
+<meta property="og:description" content="Than the original Browser Relay 1.5.4. The typical command is about 2× faster, and whole AI jobs finish @FASTER@ sooner.">
 <meta property="og:image" content="@URL@og.png"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="@ICON@">
@@ -101,7 +136,8 @@ h1 em{font-style:normal;white-space:nowrap;background:url("data:image/svg+xml,%3
 .gain{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:34px 36px}
 .big{font-size:64px;line-height:1.05;font-weight:600;letter-spacing:-.035em;color:var(--moss);font-variant-numeric:tabular-nums}
 .big span{font-size:24px;letter-spacing:0;color:var(--ink);font-weight:500}
-.context{margin-top:14px;color:var(--mute);font-size:17px}.big .about{display:block;font-size:20px;color:var(--mute);margin-bottom:6px}
+.context{margin-top:14px;color:var(--mute);font-size:15px}.say{font-size:19px;line-height:1.4}.also{margin-top:18px;padding-top:16px;border-top:1px solid var(--line);font-size:19px;line-height:1.5}
+.bars{display:block}.bars i,.key i.o,.key i.n{display:block;height:7px;border-radius:4px;min-width:3px}.bars i+i{margin-top:4px}i.o{background:var(--sand)}i.n{background:var(--moss)}.key i.o,.key i.n{display:inline-block;width:14px}
 .key{display:flex;flex-wrap:wrap;gap:6px 24px;margin-top:28px;font-size:16px;color:var(--mute)}
 .key i,.track i.a,.track i.b{display:inline-block;width:13px;height:13px;border-radius:50%}
 .key i{margin-right:8px;vertical-align:-1px}
@@ -157,13 +193,22 @@ button{font:inherit;font-size:16px;background:transparent;color:var(--ink);borde
 <p class="lead">Browser Relay lets an AI agent use the Chrome you are already signed in to. This version is tuned to get the job done in less time.</p>
 <div class="cta"><a class="btn" href="#install">Install it</a><a href="@REPO@">Read the code</a></div>
 </div>
-<div class="gain"><p class="big"><span class="about">About</span>@FASTER@ <span>faster</span></p>
-<p class="context">on whole browser jobs than the original Browser Relay 1.5.4. Claude Sonnet 5.6, six jobs, three runs each, every answer right.</p></div>
+<div class="gain"><p class="say">Browser commands run</p><p class="big">3.7× <span>faster on average</span></p>
+<p class="say">than the original Browser Relay 1.5.4.</p>
+<p class="also">The typical (median) command is about 2× faster, and whole AI jobs finish <strong>@FASTER@ sooner</strong>: @BEFORE@ s to @AFTER@ s for six jobs, all answers right.</p>
+<p class="context">The average is a geometric mean over 49 everyday operations, 9 of them timed on a fresh tab for both builds; the largest gains are on tabs you are not looking at, where the original takes 1 to 2 seconds.</p></div>
 </header>
 <main>
+<section id="commands">
+<h2>Time for each command, against the original</h2>
+<p class="lead">Familiar commands, no AI involved. Each pair of bars is drawn against the original's own time, so a shorter green bar means a bigger gain.</p>
+@COMMANDS@
+<p class="note">Typical milliseconds per command. All 49 operations are in <a href="@REPO@/blob/rajeev/main/docs/speed/README.md">the raw results</a>.</p>
+</section>
+
 <section id="total">
-<h2>Time for each job, against the original</h2>
-<p class="lead">The same six browser jobs, done by the original Browser Relay 1.5.4 and by this version. Typical seconds per job; further left is quicker.</p>
+<h2>Whole AI jobs, start to finish</h2>
+<p class="lead">Whole jobs finish @FASTER@ sooner. The same six browser jobs, done by Claude Sonnet 5.6 with the original Browser Relay 1.5.4 and by this version. Typical seconds per job; further left is quicker.</p>
 @CHART@
 <p class="note">Added together, the six jobs took @BEFORE@ seconds on the original and @AFTER@ seconds here. The likely range for the gain is 1.6× to 2.0×. All 36 runs gave the right answer. Measured with one model on one Apple silicon Mac, December 2026.</p>
 <details style="margin-top:34px;border-bottom:1px solid var(--line)"><summary>The latest step on its own</summary>
@@ -263,7 +308,7 @@ browser-relay skill install --agent claude-code codex</pre>
 <li>One model (Claude Sonnet 5.6) and one Mac, six jobs, three runs each. Your sites will differ.</li>
 <li>This version's final choices were made after seeing results on these jobs, so they are not unseen tests for it.</li>
 <li>Clicking inside a frame from another site is slightly slower: 64 ms against 50.</li>
-<li>Most of the remaining time is the model thinking, so faster clicks alone do little for a whole job.</li>
+<li>Model thinking is most of a whole job. That is why the 3.7× average for commands does not carry over: whole jobs finish @FASTER@ sooner.</li>
 <li>What did not help: handing browser work to a second, fresh agent (1.0× to 1.1×), and using small decision models as pilots, which failed our accuracy marks.</li>
 <li>In a stress test of very rapid page loads, Chromium itself crashed a few times with an earlier version of this speed work, and never without it. The cause is not known.</li>
 <li>On Windows the check on which extension is connecting is not applied. Web pages are still refused there.</li>
@@ -298,7 +343,7 @@ document.querySelectorAll('a[href^="@REPO@"]').forEach(a=>a.addEventListener("cl
 """
 
 for key, value in {
-    "@CHART@": chart(), "@FASTER@": FASTER, "@BEFORE@": str(TOTAL["seconds"][0]), "@AFTER@": str(TOTAL["seconds"][1]),
+    "@CHART@": chart(), "@COMMANDS@": commands_chart(), "@FASTER@": FASTER, "@BEFORE@": str(TOTAL["seconds"][0]), "@AFTER@": str(TOTAL["seconds"][1]),
     "@TURNS_BEFORE@": f'{TOTAL["turns"][0]:g}', "@TURNS_AFTER@": f'{TOTAL["turns"][1]:g}',
     "@STEP_ROWS@": step_rows(), "@OPS@": ops_rows,
     "@UPDATED@": escape(D["updated"]), "@FACE@": FACE, "@ICON@": ICON,
@@ -334,15 +379,15 @@ def readme_chart():
 
 def og_source():
     return (f"<!doctype html><meta charset='utf-8'><style>{FACE}"
-            "body{margin:0;width:1200px;height:630px;background:#fbf6ee;color:#2b251d;font-family:Literata,serif;box-sizing:border-box;padding:70px 88px;position:relative;overflow:hidden}"
+            "body{margin:0;width:1200px;height:630px;background:#fbf6ee;color:#2b251d;font-family:Literata,serif;box-sizing:border-box;padding:64px 88px;position:relative;overflow:hidden}"
             "p{margin:0}.n{display:flex;gap:16px;align-items:center;font-size:30px;font-weight:600}img{width:52px;height:52px}"
-            "h1{font-size:84px;line-height:1.12;letter-spacing:-.025em;font-weight:600;margin:66px 0 0;max-width:12.5em}em{font-style:normal;color:#2f6b4e}"
-            ".g{margin-top:44px;font-size:28px;color:#675d50}</style>"
+            "h1{font-size:80px;line-height:1.14;letter-spacing:-.025em;font-weight:600;margin:52px 0 0;max-width:13em}em{font-style:normal;color:#2f6b4e}"
+            ".g{margin-top:40px;font-size:34px;line-height:1.5;color:#2b251d}</style>"
             f'<p class="n"><img src="{ICON}" alt="">Browser Relay, tuned for speed</p>'
-            f"<h1><em>About {FASTER} faster</em> on whole browser jobs than the original</h1>"
-            '<p class="g">Claude Sonnet 5.6, six jobs, three runs each</p>')
+            "<h1>Browser commands run <em>3.7× faster</em> on average than the original</h1>"
+            f'<p class="g">The typical command is about 2× faster.<br>Whole AI jobs finish {FASTER} sooner.</p>')
 
 
-for flag, make in (("--readme-chart", readme_chart), ("--og", og_source)):
+for flag, make in (("--readme-chart", readme_chart), ("--commands-chart", commands_svg), ("--og", og_source)):
     if flag in sys.argv:
         pathlib.Path(sys.argv[sys.argv.index(flag) + 1]).write_text(make(), encoding="utf-8")
