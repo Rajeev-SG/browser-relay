@@ -1,0 +1,184 @@
+{
+ "updated": "23 December 2026",
+ "total": {
+  "faster": 1.75,
+  "seconds": [
+   274,
+   156
+  ],
+  "turns": [
+   12.0,
+   9.0
+  ],
+  "tasks": [
+   [
+    "Fill a five-step form",
+    67.5,
+    33.0
+   ],
+   [
+    "Search and page through results",
+    20.5,
+    18.2
+   ],
+   [
+    "Compare books across pages",
+    43.8,
+    15.8
+   ],
+   [
+    "Filter a dashboard",
+    60.9,
+    34.5
+   ],
+   [
+    "Slow and covered buttons",
+    48.8,
+    29.8
+   ],
+   [
+    "A surprise dialog, a long page",
+    32.8,
+    25.1
+   ]
+  ]
+ },
+ "step": {
+  "models": [
+   {
+    "name": "Claude Opus 5.6",
+    "faster": 1.39,
+    "tasks": [
+     [
+      "Fill a five-step form",
+      44.7,
+      32.1
+     ],
+     [
+      "Search and page through results",
+      24.2,
+      11.7
+     ],
+     [
+      "Compare books across pages",
+      17.3,
+      12.3
+     ],
+     [
+      "Filter a dashboard",
+      42.1,
+      39.7
+     ],
+     [
+      "Slow and covered buttons",
+      50.4,
+      33.6
+     ],
+     [
+      "A surprise dialog, a long page",
+      41.3,
+      28.5
+     ]
+    ]
+   },
+   {
+    "name": "Claude Sonnet 5.6",
+    "faster": 1.44,
+    "tasks": [
+     [
+      "Fill a five-step form",
+      45.2,
+      34.8
+     ],
+     [
+      "Search and page through results",
+      21.1,
+      15.6
+     ],
+     [
+      "Compare books across pages",
+      26.1,
+      13.2
+     ],
+     [
+      "Filter a dashboard",
+      46.2,
+      30.7
+     ],
+     [
+      "Slow and covered buttons",
+      45.1,
+      26.4
+     ],
+     [
+      "A surprise dialog, a long page",
+      20.9,
+      21.4
+     ]
+    ]
+   }
+  ]
+ },
+ "operations": [
+  [
+   "Click",
+   12.98,
+   1.59
+  ],
+  [
+   "Grouped click, page returned",
+   49.84,
+   5.41
+  ],
+  [
+   "Observe the page",
+   31.05,
+   4.1
+  ],
+  [
+   "Notice an awaited element",
+   58.36,
+   1.72
+  ],
+  [
+   "Grouped click in a tab not in front",
+   991.14,
+   6.27
+  ],
+  [
+   "Screenshot",
+   69.31,
+   51.38
+  ],
+  [
+   "Full-page screenshot",
+   170.8,
+   119.27
+  ],
+  [
+   "Read, from the command line",
+   122.41,
+   76.3
+  ],
+  [
+   "Click, from the command line",
+   87.61,
+   60
+  ],
+  [
+   "Navigate to a page",
+   509.36,
+   509.98
+  ],
+  [
+   "Click inside a frame from another site",
+   50.48,
+   63.51
+  ],
+  [
+   "Clear, type and submit *",
+   6.02,
+   9.73
+  ]
+ ]
+}
