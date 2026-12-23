@@ -1,7 +1,8 @@
 # Speed measurements
 
-The headline is section 1: this version against the original. Section 2 is one
-later step inside that gain, measured separately. Do not add or multiply them.
+Section 1 compares this version with the original, for single commands and for
+whole jobs. Section 2 is one later step inside that gain, measured separately.
+Do not add or multiply any of these figures together.
 
 ## 1. Whole jobs: original 1.5.4 against 1.5.4-rg.8
 
@@ -51,10 +52,21 @@ for build in ("upstream", "rg8"):
 
 ### Single operations and held-out tasks, no model
 
-The same file holds `operations`, `operationsWithFreshTabReruns` and
-`heldoutTasks` for the same two builds. These time individual commands, not
-whole jobs, and a few very large wins on tabs that are not in front carry their
-averages, so they are not the headline.
+**Browser commands run 3.7x faster on average than the original**: the geometric
+mean of the speed-up over the 49 operations in `operationsWithFreshTabReruns`.
+The median command is 2.06x faster. A few very large wins on tabs that are not
+in front, where the original takes 1 to 2 seconds, raise the average. These are
+single commands, not whole jobs. The file also holds `operations` (the first
+run, before the re-timing) and `heldoutTasks`.
+
+```bash
+uv run python -c '
+import json, math, statistics as st
+I = json.load(open("docs/speed/cumulative-public.json"))["operationsWithFreshTabReruns"]["items"]
+r = [i["upstream"]["medianMs"] / i["rg8"]["medianMs"] for i in I]
+print(len(r), f"{math.exp(sum(map(math.log, r)) / len(r)):.2f}", f"{st.median(r):.2f}")
+'
+```
 
 - Nine operations failed on the original only because it refuses simple commands
   on a tab an earlier step had read. They were timed again on a fresh tab, for

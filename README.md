@@ -23,13 +23,21 @@ browser work in less time.
 
 ## Proof
 
-**About 1.75x faster on whole browser jobs than the original Browser Relay
-1.5.4.** Claude Sonnet 5.6, six jobs, three runs each, every answer right.
+**Browser commands run 3.7x faster on average than the original Browser Relay
+1.5.4.** The typical (median) command is about 2x faster, and **whole AI jobs
+finish 1.75x sooner**: 274 s to 156 s for six jobs, all answers right.
+
+The average is a geometric mean over 49 everyday operations, 9 of them timed on
+a fresh tab for both builds; the largest gains are on tabs you are not looking
+at, where the original takes 1 to 2 seconds.
+
+<img src="docs/speed/commands.svg" alt="Median milliseconds per command, original 1.5.4 against this version: click 13.0 and 1.6, read 32.1 and 4.2, observe 31.1 and 4.1, screenshot 69.3 and 51.4, command-line read 122 and 76, grouped click in a background tab 991 and 6.3, navigate 509 and 510.">
+
+Whole jobs, with Claude Sonnet 5.6, three runs each:
 
 <img src="docs/speed/total.svg" alt="Median seconds per job, original 1.5.4 against this version: five-step form 67.5 and 33.0, search and paging 20.5 and 18.2, comparing books 43.8 and 15.8, dashboard filtering 60.9 and 34.5, slow and covered buttons 48.8 and 29.8, dialog and long page 32.8 and 25.1.">
 
-Added together the six jobs took 274 s on the original and 156 s here; the likely
-range for the gain is 1.6x to 2.0x.
+The likely range for the whole-job gain is 1.6x to 2.0x.
 [Method, raw results and how to recompute them](docs/speed/README.md).
 
 <details>
@@ -145,8 +153,8 @@ something unexpected, the group stops there and says how far it got.
 - This version's final choices were made after seeing results on these jobs, so
   they are not unseen tests for it.
 - Clicking inside a frame from another site is slightly slower: 64 ms against 50.
-- Most of the remaining time is the model thinking. Faster clicks alone do little
-  for a whole task.
+- Model thinking is most of a whole job. That is why the 3.7x average for
+  commands does not carry over to whole jobs.
 - Handing browser work to a second, fresh agent gave no real gain (1.0x to 1.1x).
   Small decision models as pilots failed our accuracy marks.
 - In a stress test of very rapid page loads, Chromium itself crashed a few
