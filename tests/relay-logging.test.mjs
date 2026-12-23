@@ -196,10 +196,10 @@ test('http.request logs status and duration on success, error and timeout withou
 
 test('persistent log uses the launchd profile name and rotates by size within a bounded folder', async (t) => {
   const relay = await startRelay(t, {
-    XPC_SERVICE_NAME: 'org.browser-relay.chanel.service',
+    XPC_SERVICE_NAME: 'org.browser-relay.acorn.service',
     BROWSER_RELAY_LOG_MAX_BYTES: '300',
   });
-  const logFile = join(relay.dir, 'browser-relay-chanel.log');
+  const logFile = join(relay.dir, 'browser-relay-acorn.log');
 
   for (let i = 0; i < 12; i++) {
     const res = await fetch(`http://127.0.0.1:${relay.port}/`);
@@ -210,8 +210,8 @@ test('persistent log uses the launchd profile name and rotates by size within a 
 
   await waitFor(() => existsSync(logFile) && readEvents(logFile).some((entry) => entry.path === '/api/debug'));
   const files = readdirSync(relay.dir).sort();
-  assert.ok(files.includes('browser-relay-chanel.log'));
-  assert.ok(files.includes('browser-relay-chanel.log.1'));
+  assert.ok(files.includes('browser-relay-acorn.log'));
+  assert.ok(files.includes('browser-relay-acorn.log.1'));
   assert.ok(files.length <= 4, `expected at most active + 3 rotations, got ${files.join(', ')}`);
   assert.ok(statSync(logFile).size <= 300, `active log should stay within the limit, got ${statSync(logFile).size}`);
   let requestLines = 0;
