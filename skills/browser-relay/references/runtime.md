@@ -94,7 +94,9 @@ Without a top-level main it reads the whole document, even if a child frame has 
 - `drag`: starting `x,y`, `to:{x,y}` or `path:[{x,y},...]`; optional screenshotId.
 - `fill`, `type`: `text`, optional `target`; fill requires a target. `clear:true`
   selects existing text. `submit:true` presses Enter after typing.
-- `select`: `target`, `value` string or array of option values. Disabled options
+- `select`: `target`, `value` string or array. Each is an option value or, when no
+  value matches, the label shown to the user (`option_ambiguous` if several
+  different options share it). Disabled options
   and disabled optgroups are rejected without changing the selection.
 - `check`: `target`, boolean `checked`; native inputs and ARIA checkbox/radio/switch.
   Already-correct state is a no-op. Foreground changes dispatch mouse input and

@@ -77,8 +77,17 @@ const NODE_FUNCTION = `function(operation, args) {
   };
   const runSelect = (a) => {
     if (this.tagName!=='SELECT') return {error:'not_select'};
-    const values=Array.isArray(a.value)?a.value:[a.value];
-    if (values.some(v=>!Array.from(this.options).some(o=>o.value===v))) return {error:'option_not_found'};
+    // Each entry is an option value, or else the label the user sees.
+    const wanted=Array.isArray(a.value)?a.value:[a.value];
+    const values=[];
+    for (const v of wanted) {
+      const all=Array.from(this.options), tidy=t=>String(t).replace(/\\s+/g,' ').trim();
+      let hits=all.filter(o=>o.value===v);
+      if (!hits.length) hits=all.filter(o=>tidy(o.label)===tidy(v));
+      if (!hits.length) return {error:'option_not_found'};
+      if (new Set(hits.map(o=>o.value)).size>1) return {error:'option_ambiguous'};
+      values.push(hits[0].value);
+    }
     if (!this.multiple && values.length>1) return {error:'not_multiple_select'};
     if (Array.from(this.options).some(o=>values.includes(o.value) && (o.disabled||o.parentElement?.tagName==='OPTGROUP'&&o.parentElement.disabled))) return {error:'option_disabled'};
     for (const option of this.options) option.selected=values.includes(option.value);
@@ -2568,8 +2577,14 @@ export function createAutomation({
               } else if (a.type === 'select') {
                 const el = prepareEl(findOne(a.selector));
                 if (el.tagName !== 'SELECT') throw { code: 'not_select', message: 'not_select' };
-                const vals = Array.isArray(a.value) ? a.value : [a.value];
-                if (vals.some(v => !Array.from(el.options).some(o => o.value === v))) throw { code: 'option_not_found', message: 'option_not_found' };
+                const tidy = (t) => String(t).replace(/\\s+/g, ' ').trim();
+                const vals = (Array.isArray(a.value) ? a.value : [a.value]).map((v) => {
+                  let hits = Array.from(el.options).filter(o => o.value === v);
+                  if (!hits.length) hits = Array.from(el.options).filter(o => tidy(o.label) === tidy(v));
+                  if (!hits.length) throw { code: 'option_not_found', message: 'option_not_found' };
+                  if (new Set(hits.map(o => o.value)).size > 1) throw { code: 'option_ambiguous', message: 'option_ambiguous' };
+                  return hits[0].value;
+                });
                 if (!el.multiple && vals.length > 1) throw { code: 'not_multiple_select', message: 'not_multiple_select' };
                 if (Array.from(el.options).some(o => vals.includes(o.value) && (o.disabled || (o.parentElement?.tagName === 'OPTGROUP' && o.parentElement.disabled)))) throw { code: 'option_disabled', message: 'option_disabled' };
                 for (const opt of el.options) opt.selected = vals.includes(opt.value);
