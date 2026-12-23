@@ -47,6 +47,7 @@ async function startRelay(t, env = {}) {
       BROWSER_RELAY_LOG_DIR: dir,
       BROWSER_RELAY_PROFILE: '',
       XPC_SERVICE_NAME: '',
+      BROWSER_RELAY_EXTENSION_IDS: 'fakeruntimeid',
       ...env,
     },
     stdio: ['ignore', 'pipe', 'pipe'],
@@ -63,7 +64,7 @@ async function startRelay(t, env = {}) {
 }
 
 async function connectFakeExtension(t, port) {
-  const ws = new WebSocket(`ws://127.0.0.1:${port}/extension`);
+  const ws = new WebSocket(`ws://127.0.0.1:${port}/extension`, { origin: 'chrome-extension://fakeruntimeid' });
   await once(ws, 'open');
   t.after(() => ws.close());
   ws.on('message', async (raw) => {

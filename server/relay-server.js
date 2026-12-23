@@ -12,6 +12,7 @@ import { buildWaitExpression, buildWaitWatch, normalizeWaitOptions } from "../ex
 import { createCdpBridge } from "./cdp-bridge.js";
 import { shrinkPng, shrinkShot } from "./png.js";
 import { createNavigationWatch, NAV_SETTLE_MS } from "./navigation.js";
+import { unpackedExtensionId } from "./extension-id.js";
 import { FAST_PNG, isAutomationPath, isTaskRequest, PROTOCOL_VERSION } from "../extension/protocol.js";
 let executorInfo = null;
 // True when the connected extension runs code from another release than this
@@ -1266,16 +1267,35 @@ async function handleDownloadsClear(_req, res) {
 }
 
 
+// Web pages must not reach the relay at all. DNS rebinding points a hostile name
+// at this machine, so the Host header must name loopback and this port. A page
+// can also open a WebSocket here, so only the Browser Relay extension may be the
+// executor: the copy shipped beside this server, plus any ids named in
+// BROWSER_RELAY_EXTENSION_IDS (comma list) for one loaded from somewhere else.
+const isLoopbackAddress = (addr) => /^(127\.|::1$|::ffff:127\.)/.test(String(addr || ""));
+const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "[::1]", ...(isLoopbackAddress(RELAY_HOST) && !RELAY_HOST.includes(":") ? [RELAY_HOST] : [])]);
+function loopbackHost(req) {
+  const match = /^(\[[0-9a-f:]+\]|[a-z0-9.-]+)(?::(\d+))?$/.exec(String(req.headers.host || "").toLowerCase());
+  return Boolean(match) && LOOPBACK_HOSTS.has(match[1]) && Number(match[2] || 80) === req.socket.localPort;
+}
+const EXTENSION_IDS = new Set([
+  unpackedExtensionId(join(__pkgDir, "extension")),
+  ...(process.env.BROWSER_RELAY_EXTENSION_IDS || "").split(",").map((s) => s.trim()).filter(Boolean),
+]);
+// Windows ids cannot be derived from the path here, so any extension passes there.
+const knownExtensionOrigin = (origin) => String(origin || "").startsWith("chrome-extension://") &&
+  (process.platform === "win32" || EXTENSION_IDS.has(origin.slice("chrome-extension://".length)));
+
 // Browser pages can send "simple" cross-origin requests that CORS hides from
 // the page but the relay would still execute. Only originless local clients
 // (CLI, SDK, MCP) and the connected Browser Relay extension may reach /api/*,
 // and every POST must declare a JSON body so forms cannot forge one.
-// An extension Origin is trusted only when it is the connected executor's
-// runtime. While no executor is known (startup, reconnect) only reads are
-// allowed, so the extension can still probe status; automation is re-checked
+// An extension Origin is trusted only when it is a known Browser Relay id and
+// the connected executor's runtime. While no executor is known (startup,
+// reconnect) only reads are allowed, so the extension can still probe status; automation is re-checked
 // against the executor once it has said hello.
 function trustedExtensionOrigin(origin, method = "GET") {
-  if (!origin.startsWith("chrome-extension://")) return false;
+  if (!knownExtensionOrigin(origin)) return false;
   const runtimeId = executorInfo?.runtimeId;
   if (!runtimeId) return method === "GET" || method === "HEAD" || method === "OPTIONS";
   return origin === `chrome-extension://${runtimeId}`;
@@ -1304,11 +1324,22 @@ function loggablePath(path) {
   return /^(\/[A-Za-z0-9_-]+)*\/?$/.test(path) ? path : "/";
 }
 
-const server = createServer(async (req, res) => {
+async function handleRequest(req, res) {
   const startNs = process.hrtime.bigint();
-  const url = new URL(req.url || "/", `http://${req.headers.host || "localhost"}`);
+  if (!loopbackHost(req)) {
+    LOG.warn("http.rejected", { method: req.method, code: "untrusted_host" });
+    return errorResponse(res, 403, "Browser Relay answers only loopback Host names", { code: "untrusted_host" });
+  }
+  const url = new URL(req.url || "/", `http://${req.headers.host}`);
   const path = url.pathname;
   const loggedPath = loggablePath(path);
+
+  // Chrome sends no Origin on an extension's GET, but every browser request has
+  // Sec-Fetch-Site. Our extension reads only the health probe and /api/debug.
+  if (req.headers["sec-fetch-site"] && path !== "/" && path !== "/api/debug") {
+    LOG.warn("http.rejected", { method: req.method, path: loggedPath, code: "untrusted_origin" });
+    return errorResponse(res, 403, "Browser requests may not call the Browser Relay API", { code: "untrusted_origin" });
+  }
 
   if (path !== "/extension/status") {
     const remote = req.socket.remoteAddress || "unknown";
@@ -1474,6 +1505,15 @@ const server = createServer(async (req, res) => {
   }
 
   errorResponse(res, 404, "Not found");
+}
+
+// A request that cannot be handled gets an error; it must not end the process.
+const server = createServer((req, res) => {
+  handleRequest(req, res).catch(() => {
+    LOG.warn("http.rejected", { method: req.method, code: "invalid_request" });
+    if (res.headersSent) res.destroy();
+    else errorResponse(res, 400, "Invalid request", { code: "invalid_request" });
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -1501,8 +1541,6 @@ function cancelExtensionTask(taskId, sessionId) {
 }
 
 const MAX_WS_PENDING = 64;
-const isLoopbackAddress = (addr) => /^(127\.|::1$|::ffff:127\.)/.test(String(addr || ""));
-
 clientWss.on("connection", (ws) => {
   const inflight = new Map();
   const pending = new Set();
@@ -1591,8 +1629,13 @@ clientWss.on("connection", (ws) => {
 });
 
 server.on("upgrade", (req, socket, head) => {
-  const url = new URL(req.url || "/", `http://${req.headers.host || "localhost"}`);
-  const pathname = url.pathname;
+  if (!loopbackHost(req)) {
+    LOG.warn("ws.rejected", { code: "untrusted_host" });
+    socket.write("HTTP/1.1 403 Forbidden\r\n\r\n"); socket.destroy(); return;
+  }
+  let pathname;
+  try { ({ pathname } = new URL(req.url || "/", `http://${req.headers.host}`)); }
+  catch { socket.write("HTTP/1.1 400 Bad Request\r\n\r\n"); socket.destroy(); return; }
 
   if (pathname === "/cdp") {
     // Browser pages cannot open an unrestricted debugger WebSocket via Origin.
@@ -1613,6 +1656,11 @@ server.on("upgrade", (req, socket, head) => {
   if (pathname !== "/extension") {
     socket.write("HTTP/1.1 404 Not Found\r\n\r\n");
     socket.destroy(); return;
+  }
+
+  if (!knownExtensionOrigin(req.headers.origin)) {
+    LOG.warn("extension.rejected", { code: "untrusted_origin", extensionId: /^chrome-extension:\/\/([a-p]{32})$/.exec(req.headers.origin || "")?.[1] });
+    socket.write("HTTP/1.1 403 Forbidden\r\n\r\n"); socket.destroy(); return;
   }
 
   // Reject if extension already connected

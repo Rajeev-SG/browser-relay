@@ -1,10 +1,11 @@
 import { chromium } from "playwright";
 import { createServer } from "node:http";
 import net from "node:net";
-import { mkdtemp, cp, readFile, writeFile, rm } from "node:fs/promises";
+import { mkdtemp, cp, readFile, writeFile, rm, realpath, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawn } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import { createBrowser, createTransport } from "../../server/sdk.js";
 
 export async function waitFor(fn, timeout = 10000) {
@@ -21,18 +22,26 @@ export async function waitFor(fn, timeout = 10000) {
   }
   throw last || new Error("condition timed out");
 }
+// The delay proxy listens on its own port; hand the relay the Host it expects.
+export const rewriteHost = (data, port) => /^(GET|POST|HEAD) /.test(data.subarray(0, 5).toString("latin1"))
+  ? Buffer.from(data.toString("latin1").replace(/^Host: .*?(?=\r$)/im, `Host: 127.0.0.1:${port}`), "latin1")
+  : data;
+
 export async function setupBrowser({
   headed = false,
   relayLatencyMs = 0,
   viewport = { width: 1280, height: 1000 },
   fixtureFile = "automation.html",
   nativeVisibility = false,
+  // Other unpacked extensions to load beside ours.
+  otherExtensions = [],
 } = {}) {
-  const dir = await mkdtemp(join(tmpdir(), "browser-relay-e2e-"));
-  const ext = join(dir, "extension");
-  await cp(new URL("../../extension/", import.meta.url), ext, {
-    recursive: true,
-  });
+  const dir = await realpath(await mkdtemp(join(tmpdir(), "browser-relay-e2e-")));
+  // Laid out like an npm install, so the relay accepts the extension beside it
+  // without being told its id.
+  const pkg = join(dir, "package");
+  const ext = join(pkg, "extension");
+  await symlink(fileURLToPath(new URL("../../node_modules", import.meta.url)), join(dir, "node_modules"));
   const reservation = createServer();
   await new Promise((r) => reservation.listen(0, "127.0.0.1", r));
   const port = reservation.address().port;
@@ -51,7 +60,7 @@ export async function setupBrowser({
       ]) {
         from.on("data", (data) =>
           setTimeout(() => {
-            if (!to.destroyed) to.write(data);
+            if (!to.destroyed) to.write(to === upstream ? rewriteHost(data, port) : data);
           }, relayLatencyMs / 2),
         );
         from.on("error", () => to.destroy());
@@ -64,26 +73,48 @@ export async function setupBrowser({
     await new Promise((r) => proxy.listen(0, "127.0.0.1", r));
     extensionPort = proxy.address().port;
   }
-  const background = join(ext, "background.js");
-  await writeFile(
-    background,
-    (await readFile(background, "utf8")).replace(
-      "const DEFAULT_PORT = 18795",
-      `const DEFAULT_PORT = ${extensionPort}`,
-    ),
-  );
-  const relay = spawn(process.execPath, ["server/relay-server.js"], {
-    cwd: new URL("../..", import.meta.url),
-    env: {
-      ...process.env,
-      BROWSER_RELAY_PORT: String(port),
-      BROWSER_RELAY_HOST: "127.0.0.1",
-    },
-    stdio: ["ignore", "pipe", "pipe"],
-  });
+  const install = async (from) => {
+    for (const part of ["package.json", "server", "extension"])
+      await cp(join(from, part), join(pkg, part), { recursive: true });
+    const background = join(ext, "background.js");
+    await writeFile(
+      background,
+      (await readFile(background, "utf8")).replace(
+        "const DEFAULT_PORT = 18795",
+        `const DEFAULT_PORT = ${extensionPort}`,
+      ),
+    );
+  };
+  await install(fileURLToPath(new URL("../../", import.meta.url)));
   let relayLog = "";
-  relay.stdout.on("data", (b) => (relayLog += b));
-  relay.stderr.on("data", (b) => (relayLog += b));
+  const startRelay = () => {
+    const child = spawn(process.execPath, [join(pkg, "server/relay-server.js")], {
+      cwd: pkg,
+      env: {
+        ...process.env,
+        BROWSER_RELAY_PORT: String(port),
+        BROWSER_RELAY_HOST: "127.0.0.1",
+        BROWSER_RELAY_LOG_DIR: join(dir, "logs"),
+        BROWSER_RELAY_EXTENSION_IDS: "",
+      },
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    child.stdout.on("data", (b) => (relayLog += b));
+    child.stderr.on("data", (b) => (relayLog += b));
+    return child;
+  };
+  let relay = startRelay();
+  const stopRelay = async () => {
+    if (relay.exitCode !== null || relay.signalCode !== null) return;
+    const exited = new Promise((r) => relay.once("exit", r));
+    relay.kill("SIGTERM");
+    await exited;
+  };
+  const restartRelay = async () => {
+    await stopRelay();
+    relay = startRelay();
+    await waitFor(async () => (await fetch(`http://127.0.0.1:${port}/`)).ok);
+  };
   let context, fixture, nativeProcess, nativeBrowser;
   const close = async () => {
     if (nativeBrowser) await nativeBrowser.close();
@@ -131,7 +162,7 @@ export async function setupBrowser({
       channel: "chromium",
       headless: !headed,
       viewport,
-      args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`],
+      args: [`--disable-extensions-except=${[ext, ...otherExtensions]}`, `--load-extension=${[ext, ...otherExtensions]}`],
     });
     // On install the extension opens its options page, which can take over the
     // blank tab. Let that finish first, or it interrupts our navigation.
@@ -142,9 +173,10 @@ export async function setupBrowser({
     });
     const page = context.pages()[0] || (await context.newPage());
     await page.goto(fixtureUrl);
+    const ours = (w) => w.url().endsWith("/background.js");
     const worker =
-      context.serviceWorkers()[0] ||
-      (await context.waitForEvent("serviceworker"));
+      context.serviceWorkers().find(ours) ||
+      (await context.waitForEvent("serviceworker", ours));
     const request = createTransport({
       url: `http://127.0.0.1:${port}`,
       remoteDeviceId: "",
@@ -163,6 +195,8 @@ export async function setupBrowser({
       tab: browser.tab(target.id),
       close,
       relay,
+      stopRelay,
+      restartRelay,
       relayLog: () => relayLog,
       dir,
     };

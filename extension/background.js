@@ -271,7 +271,7 @@ async function ensureRelayConnection() {
     // Compare the code's own build, not the manifest: the manifest can be new
     // while the running code is not. Up to two reloads per relay version.
     if (relayInfo?.version && relayInfo.version !== BUILD_VERSION) {
-      const stored = await chrome.storage.local.get('reloadedForRelayVersion')
+      const stored = await chrome.storage.local.get(['reloadedForRelayVersion', 'reloadTries'])
       const tries = stored.reloadedForRelayVersion === relayInfo.version ? (stored.reloadTries || 1) : 0
       if (tries < 2) {
         await chrome.storage.local.set({ reloadedForRelayVersion: relayInfo.version, reloadTries: tries + 1 })

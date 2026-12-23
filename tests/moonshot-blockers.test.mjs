@@ -388,7 +388,8 @@ test('Should-fix: /ws refuses non-loopback peers even when the relay binds a wid
   const { WebSocket } = await import('ws');
   // Bind only to the LAN address for the life of this test; no extension attaches.
   const relay = await startRelay(t, { BROWSER_RELAY_HOST: lan.address }, lan.address);
-  const ws = new WebSocket(`ws://${lan.address}:${relay.port}/ws`);
+  // A forged loopback Host gets past the Host check; the peer address must still refuse it.
+  const ws = new WebSocket(`ws://${lan.address}:${relay.port}/ws`, { headers: { host: `127.0.0.1:${relay.port}` } });
   const status = await new Promise((resolve) => {
     ws.on('unexpected-response', (_req, res) => resolve(res.statusCode));
     ws.on('open', () => resolve(101));
@@ -645,4 +646,31 @@ test('Third review: the daemon rechecks executor identity after reading the body
   assert.equal(res.status, 403);
   assert.equal(res.json.code, 'untrusted_origin');
   assert.equal(first.calls.length + second.calls.length, 0, 'nothing dispatched to either executor');
+});
+
+test('a repeat on a tab whose control was withdrawn sends nothing more to it', async () => {
+  const { createAutomation } = await import('../extension/automation.js');
+  const sent = [];
+  let closed = false;
+  const executor = createAutomation({
+    resolveTab: async () => 1,
+    send: async (_tab, method, params) => {
+      sent.push({ closed, expression: params?.expression || '' });
+      if (method === 'Runtime.evaluate' && params.expression.includes('__brRepeat'))
+        return { result: { value: { href: 'http://a.test/', ready: true, leaving: false, native: 0, dialogs: 0, kinds: [], signature: 'same' } } };
+      if (method === 'Runtime.evaluate') return { result: { value: 'http://a.test/' } };
+      return {};
+    },
+  });
+  const pending = executor.request('POST', '/api/actions', {
+    tabId: 't_AAAAAAAAAA', sessionId: 's1', observe: 'none',
+    actions: [{ type: 'repeat', action: { type: 'key', key: 'ArrowDown' } }],
+  });
+  await new Promise((r) => setTimeout(r, 100));
+  closed = true;
+  executor.close(1);
+  await pending;
+  await new Promise((r) => setTimeout(r, 100));
+  assert.ok(sent.length > 0, 'the repeat had started');
+  assert.deepEqual(sent.filter((c) => c.closed), []);
 });

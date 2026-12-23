@@ -30,21 +30,22 @@ export async function startRelay(t, env = {}, host = '127.0.0.1') {
   const port = await getFreePort();
   const child = spawn(process.execPath, ['server/relay-server.js'], {
     cwd: new URL('../..', import.meta.url),
-    env: { ...process.env, BROWSER_RELAY_HOST: host, BROWSER_RELAY_PORT: String(port), BROWSER_RELAY_EXPERIMENTAL: 'batch,ws', ...env },
+    env: { ...process.env, BROWSER_RELAY_HOST: host, BROWSER_RELAY_PORT: String(port), BROWSER_RELAY_EXPERIMENTAL: 'batch,ws', BROWSER_RELAY_EXTENSION_IDS: 'fakeruntimeid,extfirst,extsecond', ...env },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   let output = '';
   child.stdout.on('data', (c) => { output += c; });
   child.stderr.on('data', (c) => { output += c; });
   t.after(() => { if (!child.killed) child.kill('SIGTERM'); });
-  await waitFor(async () => (await fetch(`http://${host}:${port}/`, { signal: AbortSignal.timeout(500) })).ok,
+  // Any reply means it is listening: a relay bound off loopback refuses the Host.
+  await waitFor(async () => (await fetch(`http://${host}:${port}/`, { signal: AbortSignal.timeout(500) })).status,
     { timeoutMs: 5000, message: `relay did not start on ${port}\n${output}` });
   return { port, child, output: () => output };
 }
 
 // `automation(method, path, body)` answers BrowserRelay.automation commands.
 export async function connectExecutor(t, port, automation = async () => ({ ok: true }), { runtimeId = 'fakeruntimeid' } = {}) {
-  const ws = new WebSocket(`ws://127.0.0.1:${port}/extension`);
+  const ws = new WebSocket(`ws://127.0.0.1:${port}/extension`, { origin: `chrome-extension://${runtimeId}` });
   await once(ws, 'open');
   t.after(() => ws.close());
   const calls = [];

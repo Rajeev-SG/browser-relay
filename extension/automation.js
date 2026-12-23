@@ -34,6 +34,7 @@ const ACTIONS = new Set([
   "navigate",
   "focus",
   "assert",
+  "repeat",
 ]);
 const NODE_FUNCTION = `function(operation, args) {
   if (!this.isConnected) return {error:'stale_ref'};
@@ -77,8 +78,17 @@ const NODE_FUNCTION = `function(operation, args) {
   };
   const runSelect = (a) => {
     if (this.tagName!=='SELECT') return {error:'not_select'};
-    const values=Array.isArray(a.value)?a.value:[a.value];
-    if (values.some(v=>!Array.from(this.options).some(o=>o.value===v))) return {error:'option_not_found'};
+    // Each entry is an option value, or else the label the user sees.
+    const wanted=Array.isArray(a.value)?a.value:[a.value];
+    const values=[];
+    for (const v of wanted) {
+      const all=Array.from(this.options), tidy=t=>String(t).replace(/\\s+/g,' ').trim();
+      let hits=all.filter(o=>o.value===v);
+      if (!hits.length) hits=all.filter(o=>tidy(o.label)===tidy(v));
+      if (!hits.length) return {error:'option_not_found'};
+      if (new Set(hits.map(o=>o.value)).size>1) return {error:'option_ambiguous'};
+      values.push(hits[0].value);
+    }
     if (!this.multiple && values.length>1) return {error:'not_multiple_select'};
     if (Array.from(this.options).some(o=>values.includes(o.value) && (o.disabled||o.parentElement?.tagName==='OPTGROUP'&&o.parentElement.disabled))) return {error:'option_disabled'};
     for (const option of this.options) option.selected=values.includes(option.value);
@@ -297,10 +307,13 @@ export function createAutomation({
         .finally(() => signal.removeEventListener("abort", abort));
     });
   }
+  // Tabs whose control was withdrawn (the user cancelled debugging, or the tab
+  // closed). `send` attaches on demand, so cleanup must not touch them.
+  const withdrawn = new Set();
   async function releaseInputs(tabId) {
     const held = heldInputs.get(tabId);
     heldInputs.delete(tabId);
-    if (!held?.size) return;
+    if (!held?.size || withdrawn.has(tabId)) return;
     await Promise.allSettled(
       [...held.values()].reverse().map(({ method, params }) => {
         const { text, ...rest } = params;
@@ -1476,6 +1489,147 @@ export function createAutomation({
       await cdp(tabId, "Input.dispatchKeyEvent", { type: "keyUp", ...base });
     }
   }
+  // Page facts for "repeat": installs, then reads, a guard that records native
+  // dialogs (answering them with "cancel") and navigations that have started.
+  const repeatProbe = `(() => {
+    const w = window;
+    if (!w.__brRepeat) {
+      const g = w.__brRepeat = { dialogs: 0, leaving: false, saved: {} };
+      for (const [name, answer] of [["alert", undefined], ["confirm", false], ["prompt", null]]) {
+        g.saved[name] = w[name];
+        w[name] = () => { g.dialogs++; return answer; };
+      }
+      g.onLeave = () => { g.leaving = true; setTimeout(() => { g.leaving = false; }, 3000); };
+      w.addEventListener("beforeunload", g.onLeave);
+    }
+    const shown = (el) => el.getClientRects().length > 0 && getComputedStyle(el).visibility !== "hidden";
+    const all = (css) => [...document.querySelectorAll(css)].filter(shown);
+    const roles = ["button","link","checkbox","radio","switch","tab","menuitem","combobox","listbox","option","slider","textbox","searchbox","spinbutton"];
+    const kinds = new Set(all("a[href],button,input,select,textarea,summary,[contenteditable=true]," + roles.map((r) => "[role=" + r + "]").join(","))
+      .map((el) => el.getAttribute("role") || el.localName + (el.localName === "input" ? ":" + el.type : "")));
+    const text = document.body?.innerText || "";
+    let hash = 0;
+    for (let i = 0; i < text.length; i++) hash = (hash * 31 + text.charCodeAt(i)) | 0;
+    const active = document.activeElement;
+    return {
+      href: location.href,
+      ready: document.readyState === "complete",
+      leaving: w.__brRepeat.leaving,
+      native: w.__brRepeat.dialogs,
+      dialogs: all('dialog[open],[role=dialog],[role=alertdialog],[aria-modal="true"]').length,
+      kinds: [...kinds],
+      signature: [location.href, hash, Math.round(scrollY), document.getElementsByTagName("*").length, active?.localName, active?.id].join("|"),
+    };
+  })()`;
+  const repeatCleanup = `(() => {
+    const g = window.__brRepeat;
+    if (!g) return;
+    Object.assign(window, g.saved);
+    window.removeEventListener("beforeunload", g.onLeave);
+    delete window.__brRepeat;
+  })()`;
+  async function repeatTargetState(tabId, target) {
+    try {
+      const details = await nodeCall(tabId, await resolveNode(tabId, target), "inspect");
+      return { found: true, visible: details.visible, enabled: details.enabled };
+    } catch (error) {
+      if (error.code === "ambiguous_target") return { found: true, visible: true, enabled: true, ambiguous: true };
+      if (["element_not_found", "stale_ref"].includes(error.code)) return { found: false, visible: false };
+      // A selector reports how many it matched: none yet is "not there", and
+      // several is as ambiguous as a role that matches several.
+      const matched = error.code === "invalid_target" && /Expected one element; found (\d+)/.exec(error.message);
+      if (matched)
+        return matched[1] === "0" ? { found: false, visible: false } : { found: true, visible: true, enabled: true, ambiguous: true };
+      throw error;
+    }
+  }
+  // Waits until the page has changed from `before` and then stayed still.
+  // Returns the last probe; `changed` is false if nothing happened in time.
+  async function repeatSettle(tabId, before, deadline, signal) {
+    const started = Date.now();
+    let last, previous, still = 0, changed = false;
+    while (true) {
+      checkCancelled(signal);
+      try {
+        last = await evaluate(tabId, repeatProbe);
+      } catch (error) {
+        if (error.code === "task_cancelled") throw error;
+        last = undefined; // the document is being replaced
+      }
+      if (last) {
+        changed ||= last.signature !== before.signature;
+        still = last.signature === previous && last.ready && !last.leaving ? still + 1 : 0;
+        previous = last.signature;
+        if (last.dialogs > before.dialogs || last.native > 0) return { ...last, changed: true };
+        if (changed && still >= 4) return { ...last, changed };
+        if (!changed && Date.now() - started > 2000) return { ...last, changed };
+      }
+      if (Date.now() >= deadline) return last && { ...last, changed, unsettled: true };
+      await pause(50, signal);
+    }
+  }
+  async function repeat(tabId, action, signal) {
+    const { until } = action;
+    // No readiness wait inside a step: the page could move to another site
+    // while it waited, after the site check. repeatSettle does the waiting.
+    const { timeoutMs: _, ...step } = action.action;
+    const maxSteps = integer(action.maxSteps, 20, 1, 100);
+    const deadline = Date.now() + integer(action.timeoutMs, 15000, 1, 20000);
+    let repeated = 0;
+    const done = (stoppedBecause, extra) => ({ repeated, stoppedBecause, ...extra });
+    const untilMet = async () =>
+      !!until && (await repeatTargetState(tabId, until.target)).visible === ((until.state || "visible") === "visible");
+    let before = await evaluate(tabId, repeatProbe);
+    const origin = new URL(before.href).origin;
+    const known = new Set(before.kinds);
+    const onSite = (href) =>
+      action.expectUrl !== undefined ? matchesUrlPattern(action.expectUrl, href) : new URL(href).origin === origin;
+    try {
+      if (!onSite(before.href)) return done("left_site", { url: before.href });
+      while (true) {
+        checkCancelled(signal);
+        if (await untilMet()) return done("until");
+        if (step.target) {
+          const target = await repeatTargetState(tabId, step.target);
+          if (!target.found) return done("gone");
+          if (target.enabled === false) return done("disabled");
+        }
+        if (repeated >= maxSteps) return done("limit");
+        if (Date.now() >= deadline) return done("timeout");
+        // The page may have moved during those lookups: check the site again
+        // immediately before dispatching.
+        const href = await evaluate(tabId, "location.href");
+        if (!onSite(href)) return done("left_site", { url: href });
+        try {
+          await perform(tabId, step, signal);
+        } catch (error) {
+          if (error.code === "task_cancelled") throw error;
+          if (error.code === "element_disabled") return done("disabled");
+          return done("action_failed", { error: { code: error.code, message: error.message } });
+        }
+        repeated++;
+        const after = await repeatSettle(tabId, before, deadline, signal);
+        if (!after) return done("timeout");
+        if (!onSite(after.href)) return done("left_site", { url: after.href });
+        if (after.native > 0 || after.dialogs > before.dialogs) return done("dialog", { native: after.native > 0 });
+        if (await untilMet()) return done("until");
+        if (after.unsettled) return done("timeout");
+        if (!after.changed) return done("no_change");
+        const added = after.kinds.filter((kind) => !known.has(kind));
+        if (added.length && action.onNewControl !== "continue") return done("new_control", { controls: added });
+        before = after;
+      }
+    } catch (error) {
+      // Once a step has run, an error must not read as "nothing happened".
+      if (!repeated || error.code === "task_cancelled") throw error;
+      return done("action_failed", { error: { code: error.code, message: error.message } });
+    } finally {
+      // Raw send, like releaseInputs: a cancelled task must still give the
+      // page its own dialog functions back.
+      if (!withdrawn.has(tabId))
+        await send(tabId, "Runtime.evaluate", { expression: repeatCleanup, returnByValue: true }).catch(() => {});
+    }
+  }
   async function perform(tabId, action, signal) {
     checkCancelled(signal);
     const type = action.type;
@@ -1514,6 +1668,7 @@ export function createAutomation({
       }
       return { navigated: true, waitUntil: action.waitUntil || "interactive" };
     }
+    if (type === "repeat") return repeat(tabId, action, signal);
     if (type === "key") {
       await key(tabId, action.key);
       return { pressed: true };
@@ -2040,6 +2195,22 @@ export function createAutomation({
         )
       )
         fail("invalid_action", "Invalid wait state");
+      if (action.type === "repeat") {
+        const step = action.action;
+        if (!["click", "key", "scroll"].includes(step?.type))
+          fail("invalid_action", "repeat requires action of type click, key or scroll");
+        validate([step]);
+        if (action.until && (!action.until.target || !["visible", "hidden"].includes(action.until.state || "visible")))
+          fail("invalid_action", "until requires a target and state visible or hidden");
+        for (const target of [step.target, action.until?.target])
+          if (target && (target.ref || /^e[\w]+_\d+$/.test(target)))
+            fail("invalid_action", "repeat targets must be role/name or selector: refs expire when the page changes");
+        if (action.expectUrl !== undefined && urlPatternError(action.expectUrl))
+          fail("invalid_action", urlPatternError(action.expectUrl));
+        if (action.maxSteps !== undefined) integer(action.maxSteps, 0, 1, 100);
+        if (![undefined, "stop", "continue"].includes(action.onNewControl))
+          fail("invalid_action", "onNewControl must be stop or continue");
+      }
       if (action.type === "check" && typeof action.checked !== "boolean")
         fail("invalid_action", "checked must be boolean");
       if (
@@ -2077,6 +2248,7 @@ export function createAutomation({
         const finish = onActivity(tabId);
         const abort = () => finish(true);
         signal.addEventListener('abort', abort, { once: true });
+        withdrawn.delete(tabId);
         try { return await run(task, signal); }
         finally {
           signal.removeEventListener('abort', abort);
@@ -2568,8 +2740,14 @@ export function createAutomation({
               } else if (a.type === 'select') {
                 const el = prepareEl(findOne(a.selector));
                 if (el.tagName !== 'SELECT') throw { code: 'not_select', message: 'not_select' };
-                const vals = Array.isArray(a.value) ? a.value : [a.value];
-                if (vals.some(v => !Array.from(el.options).some(o => o.value === v))) throw { code: 'option_not_found', message: 'option_not_found' };
+                const tidy = (t) => String(t).replace(/\\s+/g, ' ').trim();
+                const vals = (Array.isArray(a.value) ? a.value : [a.value]).map((v) => {
+                  let hits = Array.from(el.options).filter(o => o.value === v);
+                  if (!hits.length) hits = Array.from(el.options).filter(o => tidy(o.label) === tidy(v));
+                  if (!hits.length) throw { code: 'option_not_found', message: 'option_not_found' };
+                  if (new Set(hits.map(o => o.value)).size > 1) throw { code: 'option_ambiguous', message: 'option_ambiguous' };
+                  return hits[0].value;
+                });
                 if (!el.multiple && vals.length > 1) throw { code: 'not_multiple_select', message: 'not_multiple_select' };
                 if (Array.from(el.options).some(o => vals.includes(o.value) && (o.disabled || (o.parentElement?.tagName === 'OPTGROUP' && o.parentElement.disabled)))) throw { code: 'option_disabled', message: 'option_disabled' };
                 for (const opt of el.options) opt.selected = vals.includes(opt.value);
@@ -2721,6 +2899,11 @@ export function createAutomation({
                   ...result,
                 });
                 job.currentAction = undefined;
+                // A repeat that stopped short of what it was for must not be
+                // followed by actions that assume it got there.
+                if (action.type === "repeat" && index < body.actions.length - 1 && result.stoppedBecause !== "until" &&
+                  (action.until || !["disabled", "gone", "limit"].includes(result.stoppedBecause)))
+                  fail("repeat_stopped", `repeat stopped (${result.stoppedBecause}) after ${result.repeated} steps; later actions were not run`, 409);
               }
             }
             state(tabId).generation++;
@@ -2797,6 +2980,7 @@ export function createAutomation({
         if (c.sessionId === sessionId) children.get(tabId).delete(id);
     },
     close: (tabId) => {
+      withdrawn.add(tabId);
       invalidate(tabId);
       sessions.forget(tabId);
       children.delete(tabId);

@@ -1413,7 +1413,9 @@ async function browserApiCommand(cmd, args) {
     case 'handoff': return printData(await relayRequest('POST',`/api/tabs/${cmd}`,{tabId:requireValue(tabIdFrom(flags)||positional[0],'tab id is required'),sessionId:flagValue(flags,'session'),toSessionId:flagValue(flags,'to'),label:flagValue(flags,'label')}),true);
     case 'session': return printData(await relayRequest(positional[0]==='list'?'GET':'POST','/api/sessions',positional[0]==='list'?undefined:{sessionId:requireValue(flagValue(flags,'session'),'--session is required'),action:positional[0]}),true);
     case 'actions': {
-      const actions=JSON.parse(readInput(flags,positional,'actions','actions JSON'));
+      // A target that is still loading, disabled or covered gets five seconds
+      // by default, so a group does not fail on ordinary page timing.
+      const actions=[].concat(JSON.parse(readInput(flags,positional,'actions','actions JSON'))).map((a)=>a&&a.target&&a.type!=='wait'&&a.type!=='repeat'&&a.timeoutMs===undefined?{...a,timeoutMs:5000}:a);
       const result=await relayRequest('POST','/api/actions',{tabId:tabIdFrom(flags),actions,observe:flagValue(flags,'observe')||'snapshot',async:flagBool(flags,'async'),timeoutMs:flagValue(flags,'timeout')?Number(flagValue(flags,'timeout')):undefined,maxLength:flagValue(flags,'max-length')?Number(flagValue(flags,'max-length')):undefined,sessionId:flagValue(flags,'session')});
       ensureOk(result,json);return printData(result,true);
     }

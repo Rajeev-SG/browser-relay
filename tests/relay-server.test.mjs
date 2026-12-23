@@ -35,7 +35,7 @@ async function startRelay(t) {
   const port = await getFreePort();
   const child = spawn(process.execPath, ['server/relay-server.js'], {
     cwd: new URL('..', import.meta.url),
-    env: { ...process.env, BROWSER_RELAY_HOST: '127.0.0.1', BROWSER_RELAY_PORT: String(port) },
+    env: { ...process.env, BROWSER_RELAY_EXTENSION_IDS: 'fakeruntimeid', BROWSER_RELAY_HOST: '127.0.0.1', BROWSER_RELAY_PORT: String(port) },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   let output = '';
@@ -59,7 +59,7 @@ async function startRelay(t) {
 }
 
 async function connectFakeExtension(t, port, handler = () => ({})) {
-  const ws = new WebSocket(`ws://127.0.0.1:${port}/extension`);
+  const ws = new WebSocket(`ws://127.0.0.1:${port}/extension`, { origin: 'chrome-extension://fakeruntimeid' });
   await once(ws, 'open');
   t.after(() => ws.close());
 
